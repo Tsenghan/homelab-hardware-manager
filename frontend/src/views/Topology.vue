@@ -3,160 +3,276 @@
     <div class="view-header">
       <h2 class="page-title">拓扑视图</h2>
       <div class="header-actions">
+        <el-input
+          v-model="searchQuery"
+          placeholder="搜索主机、系统、IP或服务..."
+          clearable
+          class="topology-search"
+        >
+          <template #prefix><el-icon><Search /></el-icon></template>
+        </el-input>
         <el-button @click="expandAll">展开全部</el-button>
         <el-button @click="collapseAll">折叠全部</el-button>
       </div>
     </div>
 
-    <div class="topology-container">
-      <div v-for="computer in store.state.computers" :key="computer.id" style="margin-bottom:4px;">
+    <!-- Compact Dashboard Overview Stats Bar -->
+    <div class="overview-stats">
+      <div class="stat-item">
+        <span class="stat-value">{{ store.state.computers.length }}</span>
+        <span class="stat-label">物理主机</span>
+      </div>
+      <div class="stat-divider" />
+      <div class="stat-item">
+        <span class="stat-value">{{ store.state.allOsInstances.length }}</span>
+        <span class="stat-label">系统 / VM</span>
+      </div>
+      <div class="stat-divider" />
+      <div class="stat-item">
+        <span class="stat-value">{{ store.state.services.length }}</span>
+        <span class="stat-label">运行服务</span>
+      </div>
+      <div class="stat-divider" />
+      <div class="stat-item">
+        <span class="stat-value">{{ store.totalCpuCores }} <small>核</small></span>
+        <span class="stat-label">总 CPU</span>
+      </div>
+      <div class="stat-divider" />
+      <div class="stat-item">
+        <span class="stat-value">{{ formatCapacity(store.totalRam) }}</span>
+        <span class="stat-label">总内存</span>
+      </div>
+      <div class="stat-divider" />
+      <div class="stat-item">
+        <span class="stat-value">{{ formatCapacity(store.totalDisk) }}</span>
+        <span class="stat-label">总存储</span>
+      </div>
+      <div class="stat-divider" />
+      <div class="stat-item" :class="{ 'has-idle': idleHardwareCount > 0 }">
+        <span class="stat-value">{{ idleHardwareCount }}</span>
+        <span class="stat-label">闲置硬件</span>
+      </div>
+      <div class="stat-divider" />
+      <div class="stat-item">
+        <span class="stat-value">{{ formatCost(store.totalCost) }}</span>
+        <span class="stat-label">总成本 (¥)</span>
+      </div>
+      <div class="stat-divider" />
+      <div class="stat-item">
+        <span class="stat-value">{{ formatPower(store.totalPowerWatts) }}</span>
+        <span class="stat-label">预估功耗 (W)</span>
+      </div>
+    </div>
+
+    <div v-loading="store.state.loading" class="topology-container">
+      <div
+        v-for="hostBlock in visibleTree"
+        :key="hostBlock.computer.id"
+        class="host-block"
+      >
         <!-- Host 节点 -->
         <div
           class="tree-node host-node"
-          :class="{ active: selectedId === computer.id && selectedType === 'computer' }"
-          @click="selectNode('computer', computer)"
+          :class="{
+            active: selectedId === hostBlock.computer.id && selectedType === 'computer',
+            matched: isSearching && hostBlock.matched
+          }"
+          @click="selectNode('computer', hostBlock.computer)"
         >
           <div class="node-icon"><Computer theme="outline" size="16" stroke="currentColor" /></div>
           <div class="node-info">
             <div class="node-name">
-              {{ computer.name }}
-              <span v-if="computer.remarks" class="node-notes">{{ computer.remarks }}</span>
+              {{ hostBlock.computer.name }}
+              <span v-if="hostBlock.computer.remarks" class="node-notes">{{ hostBlock.computer.remarks }}</span>
             </div>
-            <div class="node-meta">{{ computer.location || '' }}</div>
+            <div v-if="hostBlock.computer.location" class="node-meta">{{ hostBlock.computer.location }}</div>
           </div>
-          <div class="node-expand" @click.stop="toggleExpand(`host-${computer.id}`)">
-            <el-icon v-if="!expandedIds.includes(`host-${computer.id}`)"><ArrowRight /></el-icon>
+          <div
+            v-if="hostBlock.hasChildren"
+            class="node-expand"
+            @click.stop="toggleExpand(`host-${hostBlock.computer.id}`)"
+          >
+            <el-icon v-if="!isHostExpanded(hostBlock.computer.id)"><ArrowRight /></el-icon>
             <el-icon v-else><ArrowDown /></el-icon>
           </div>
         </div>
 
-        <!-- Host 下的 OS 实例 -->
-        <div v-if="expandedIds.includes(`host-${computer.id}`)" class="tree-children">
-          <div v-for="os in getDirectChildrenOs(computer.id)" :key="os.id" >
-            <!-- OS 节点 -->
+        <!-- Flattened arbitrary-depth OS & Service rows -->
+        <template v-if="isHostExpanded(hostBlock.computer.id)">
+          <div
+            v-for="row in hostBlock.rows"
+            :key="row.key"
+            class="tree-row"
+          >
+            <span
+              v-for="lvl in row.depth"
+              :key="lvl"
+              class="tree-guide"
+              :class="{ dashed: row.type === 'service' && lvl === row.depth }"
+            />
+
+            <!-- OS / VM / LXC node -->
             <div
-              class="tree-node os-node"
-              :class="{ 'is-parent': hasChildren(os.id), active: selectedId === os.id && selectedType === 'os_instance' }"
-              @click="selectNode('os_instance', os)"
+              v-if="row.type === 'os_instance'"
+              class="tree-node"
+              :class="[
+                row.depth === 1 ? 'os-node' : 'vm-node',
+                {
+                  'is-parent': row.hasChildren,
+                  active: selectedId === row.data.id && selectedType === 'os_instance',
+                  matched: isSearching && row.matched
+                }
+              ]"
+              @click="selectNode('os_instance', row.data)"
             >
               <div class="node-icon">
-                <DatabasePoint v-if="!os.parentOsId" theme="outline" size="16" stroke="currentColor" />
+                <DatabasePoint v-if="row.depth === 1 && !row.isOrphan" theme="outline" size="16" stroke="currentColor" />
                 <DataServer v-else theme="outline" size="16" stroke="currentColor" />
               </div>
               <div class="node-info">
                 <div class="node-name">
-                  {{ os.name }}
-                  <el-tag size="small" :style="getOsTypeStyle(os.type)">
-                    {{ os.parentOsId ? os.type : '底层' }}
+                  {{ row.data.name }}
+                  <el-tag size="small" :style="getOsTypeStyle(row.data.type)">
+                    {{ row.depth === 1 && !row.data.parentOsId ? '底层' : (row.data.type || '系统') }}
                   </el-tag>
-                  <span v-if="os.notes" class="node-notes">{{ os.notes }}</span>
+                  <el-tag v-if="row.isOrphan" size="small" type="warning" effect="plain">
+                    孤立节点
+                  </el-tag>
+                  <span v-if="row.data.notes" class="node-notes">{{ row.data.notes }}</span>
                 </div>
-                <div class="node-meta">{{ os.ipAddress || '无IP' }}</div>
+                <div class="node-meta">{{ row.data.ipAddress || '无IP' }}</div>
               </div>
-              <div v-if="hasChildren(os.id) || getOsServices(os.id).length" class="node-expand" @click.stop="toggleExpand(`os-${os.id}`)">
-                <el-icon v-if="!expandedIds.includes(`os-${os.id}`)"><ArrowRight /></el-icon>
+              <div
+                v-if="row.hasChildren"
+                class="node-expand"
+                @click.stop="toggleExpand(`os-${row.data.id}`)"
+              >
+                <el-icon v-if="!isOsExpanded(row.data.id)"><ArrowRight /></el-icon>
                 <el-icon v-else><ArrowDown /></el-icon>
               </div>
             </div>
 
-            <!-- OS 下的子 VM/LXC 和服务 -->
-            <div v-if="expandedIds.includes(`os-${os.id}`)" class="vm-children">
-              <!-- 子 VM/LXC 及其服务 -->
-              <div v-for="childOs in getChildOsInstances(os.id)" :key="childOs.id" class="child-os-wrapper">
-                <div
-                  class="tree-node vm-node"
-                  :class="{ active: selectedId === childOs.id && selectedType === 'os_instance' }"
-                  @click="selectNode('os_instance', childOs)"
-                >
-                  <div class="node-icon">
-                    <DataServer theme="outline" size="16" stroke="currentColor" />
-                  </div>
-                  <div class="node-info">
-                    <div class="node-name">
-                      {{ childOs.name }}
-                      <el-tag size="small" :style="getOsTypeStyle(childOs.type)">{{ childOs.type }}</el-tag>
-                      <span v-if="childOs.notes" class="node-notes">{{ childOs.notes }}</span>
-                    </div>
-                    <div class="node-meta">{{ childOs.ipAddress || '无IP' }}</div>
-                  </div>
-                  <div v-if="getOsServices(childOs.id).length" class="node-expand" @click.stop="toggleExpand(`child-os-${childOs.id}`)">
-                    <el-icon v-if="!expandedIds.includes(`child-os-${childOs.id}`)"><ArrowRight /></el-icon>
-                    <el-icon v-else><ArrowDown /></el-icon>
-                  </div>
+            <!-- Service node -->
+            <div
+              v-else
+              class="tree-node service-node"
+              :class="{
+                active: selectedId === row.data.id && selectedType === 'service',
+                matched: isSearching && row.matched
+              }"
+              @click="selectNode('service', row.data)"
+            >
+              <div class="node-icon"><System theme="outline" size="14" stroke="currentColor" /></div>
+              <div class="node-info">
+                <div class="node-name">
+                  <el-tooltip
+                    v-if="getServiceStatus(row.data.id)"
+                    :content="formatServiceStatusTooltip(getServiceStatus(row.data.id))"
+                    placement="top"
+                  >
+                    <span
+                      class="status-dot"
+                      :class="getServiceStatus(row.data.id).online ? 'online' : 'offline'"
+                    />
+                  </el-tooltip>
+                  {{ row.data.name }}
+                  <el-tag v-if="row.data.type" size="small" :style="getServiceTypeStyle(row.data.type)">
+                    {{ row.data.type }}
+                  </el-tag>
+                  <span v-if="row.data.description" class="node-notes">{{ row.data.description }}</span>
                 </div>
-
-                <!-- 子 VM/LXC 的服务 -->
-                <div v-if="expandedIds.includes(`child-os-${childOs.id}`)" class="child-services">
-                  <div v-for="svc in getOsServices(childOs.id)" :key="svc.id" class="tree-node service-node" :class="{ active: selectedId === svc.id && selectedType === 'service' }" @click="selectNode('service', svc)">
-                    <div class="node-icon"><System theme="outline" size="14" stroke="currentColor" /></div>
-                    <div class="node-info">
-                      <div class="node-name">
-                        {{ svc.name }}
-                        <el-tag v-if="svc.type" size="small" :style="getServiceTypeStyle(svc.type)">
-                          {{ svc.type }}
-                        </el-tag>
-                        <span v-if="svc.description" class="node-notes">{{ svc.description }}</span>
-                      </div>
-                      <div class="node-meta">
-                        <el-tag size="small" :type="svc.protocol === 'https' ? 'success' : 'info'">
-                          {{ svc.protocol?.toUpperCase() }}
-                        </el-tag>
-                        {{ svc.ip_address }}:{{ svc.port }}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <!-- 顶级 OS 自己的服务 -->
-              <div v-for="svc in getOsServices(os.id)" :key="svc.id" style="margin-bottom:0;">
-                <div
-                  class="tree-node service-node"
-                  :class="{ active: selectedId === svc.id && selectedType === 'service' }"
-                  @click="selectNode('service', svc)"
-                >
-                  <div class="node-icon"><System theme="outline" size="14" stroke="currentColor" /></div>
-                  <div class="node-info">
-                    <div class="node-name">
-                      {{ svc.name }}
-                      <el-tag v-if="svc.type" size="small" :style="getServiceTypeStyle(svc.type)">
-                        {{ svc.type }}
-                      </el-tag>
-                      <span v-if="svc.description" class="node-notes">{{ svc.description }}</span>
-                    </div>
-                    <div class="node-meta">
-                      <el-tag size="small" :type="svc.protocol === 'https' ? 'success' : 'info'">
-                        {{ svc.protocol?.toUpperCase() }}
-                      </el-tag>
-                      {{ svc.ip_address }}:{{ svc.port }}
-                    </div>
-                  </div>
+                <div class="node-meta">
+                  <el-tag size="small" :type="row.data.protocol === 'https' ? 'success' : 'info'">
+                    {{ row.data.protocol?.toUpperCase() || 'TCP' }}
+                  </el-tag>
+                  {{ row.data.ip_address || row.data.ipAddress || '-' }}<span v-if="row.data.port">:{{ row.data.port }}</span>
                 </div>
               </div>
             </div>
           </div>
-        </div>
+        </template>
       </div>
 
-      <el-empty v-if="store.state.computers.length === 0" description="暂无主机数据" />
+      <el-empty
+        v-if="!store.state.loading && store.state.computers.length === 0"
+        description="暂无主机数据"
+      />
+      <el-empty
+        v-else-if="!store.state.loading && visibleTree.length === 0"
+        description="没有匹配的拓扑节点"
+      />
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, inject, watch, onMounted } from 'vue'
-import { ArrowRight, ArrowDown } from '@element-plus/icons-vue'
-import { Computer, Server, ComputerOne, System, DatabasePoint, DataServer } from '@icon-park/vue-next'
+import { ref, computed, inject, watch, onMounted } from 'vue'
+import { ArrowRight, ArrowDown, Search } from '@element-plus/icons-vue'
+import { Computer, System, DatabasePoint, DataServer } from '@icon-park/vue-next'
 import { useAppStore } from '../stores/app'
 
 const store = useAppStore()
 const openDrawer = inject('openDrawer')
 
 const expandedIds = ref([])
+const hasInitialExpanded = ref(false)
 const selectedId = ref(null)
 const selectedType = ref(null)
+const searchQuery = ref('')
 
-// 获取 OS 类型样式
+const isSearching = computed(() => searchQuery.value.trim().length > 0)
+const normalizedQuery = computed(() => searchQuery.value.trim().toLowerCase())
+
+const formatCapacity = (gb) => {
+  if (typeof store.formatCapacity === 'function') {
+    return store.formatCapacity(gb)
+  }
+  const value = Number(gb) || 0
+  if (value >= 1000) {
+    const tb = value / 1000
+    return `${Number.isInteger(tb) ? tb : tb.toFixed(1).replace(/\.0$/, '')} TB`
+  }
+  return `${value} GB`
+}
+
+const formatCost = (val) => {
+  const num = Number(val)
+  if (!num || Number.isNaN(num)) return '—'
+  return `¥${Math.round(num).toLocaleString('zh-CN')}`
+}
+
+const formatPower = (val) => {
+  const num = Number(val)
+  if (!num || Number.isNaN(num)) return '—'
+  return `${Math.round(num)} W`
+}
+
+const getServiceStatus = (svcId) => {
+  return store.state.serviceStatuses?.[svcId] || null
+}
+
+const formatServiceStatusTooltip = (st) => {
+  if (!st) return ''
+  const parts = [st.online ? '在线' : '离线']
+  if (st.latency_ms !== null && st.latency_ms !== undefined) {
+    parts.push(`${st.latency_ms} ms`)
+  }
+  if (st.status_code !== null && st.status_code !== undefined) {
+    parts.push(`HTTP ${st.status_code}`)
+  }
+  return parts.join(' · ')
+}
+
+const idleHardwareCount = computed(() => {
+  const { cpus = [], rams = [], disks = [], pcieDevices = [] } = store.state.allHardware || {}
+  return (
+    cpus.filter(c => !c.computerId).length +
+    rams.filter(r => !r.computerId).length +
+    disks.filter(d => !d.computerId).length +
+    pcieDevices.filter(p => !p.computerId).length
+  )
+})
+
 const getOsTypeStyle = (typeName) => {
   const color = store.state.typeConfigs.find(t => t.category === 'os_type' && t.name === typeName)?.color || '#f59e0b'
   return {
@@ -166,7 +282,6 @@ const getOsTypeStyle = (typeName) => {
   }
 }
 
-// 获取服务类型样式
 const getServiceTypeStyle = (typeName) => {
   const color = store.state.typeConfigs.find(t => t.category === 'service_type' && t.name === typeName)?.color || '#909399'
   return {
@@ -176,24 +291,152 @@ const getServiceTypeStyle = (typeName) => {
   }
 }
 
-// 获取直接子 OS 实例（顶级，没有父）
-const getDirectChildrenOs = (computerId) => {
-  return store.state.allOsInstances.filter(os => os.computerId === computerId && !os.parentOsId)
+const matchesComputer = (c, q) => {
+  if (!q) return false
+  return [c.name, c.location, c.remarks].some(v => v && String(v).toLowerCase().includes(q))
 }
 
-// 获取子 VM/LXC
-const getChildOsInstances = (parentOsId) => {
-  return store.state.allOsInstances.filter(os => os.parentOsId === parentOsId)
+const matchesOs = (os, q) => {
+  if (!q) return false
+  return [os.name, os.type, os.ipAddress, os.ip_address, os.notes, os.remarks]
+    .some(v => v && String(v).toLowerCase().includes(q))
 }
 
-// 检查是否有子节点
-const hasChildren = (osId) => {
-  return store.state.allOsInstances.some(os => os.parentOsId === osId)
+const matchesService = (svc, q) => {
+  if (!q) return false
+  return [svc.name, svc.type, svc.protocol, svc.ip_address, svc.ipAddress, svc.port, svc.description]
+    .some(v => v !== null && v !== undefined && String(v).toLowerCase().includes(q))
 }
 
-const getOsServices = (osId) => {
-  return store.getOsServices(osId)
+const isHostExpanded = (computerId) => {
+  if (isSearching.value) return true
+  return expandedIds.value.includes(`host-${computerId}`)
 }
+
+const isOsExpanded = (osId) => {
+  if (isSearching.value) return true
+  return expandedIds.value.includes(`os-${osId}`)
+}
+
+// Build arbitrary-depth tree per computer, promoting orphan / cyclic OS nodes to top level
+const visibleTree = computed(() => {
+  const q = normalizedQuery.value
+  const allOs = store.state.allOsInstances || []
+  const osById = new Map(allOs.map(os => [os.id, os]))
+  const childrenByParent = new Map()
+  allOs.forEach(os => {
+    if (os.parentOsId && osById.has(os.parentOsId)) {
+      const parent = osById.get(os.parentOsId)
+      if (parent.computerId === os.computerId) {
+        if (!childrenByParent.has(os.parentOsId)) childrenByParent.set(os.parentOsId, [])
+        childrenByParent.get(os.parentOsId).push(os)
+      }
+    }
+  })
+
+  const buildHostTree = (computer) => {
+    const hostOsList = allOs.filter(os => os.computerId === computer.id)
+    const visited = new Set()
+
+    // Identify roots: no parentOsId, or parentOsId missing (orphan), or parent on different computer
+    const roots = []
+    hostOsList.forEach(os => {
+      if (!os.parentOsId) {
+        roots.push({ os, isOrphan: false })
+      } else {
+        const parent = osById.get(os.parentOsId)
+        if (!parent || parent.computerId !== os.computerId) {
+          roots.push({ os, isOrphan: !parent })
+        }
+      }
+    })
+
+    // Recursive DFS returning tree nodes with match metadata
+    const buildOsSubtree = (os, depth, isOrphan) => {
+      if (visited.has(os.id)) return null
+      visited.add(os.id)
+
+      const childOsList = childrenByParent.get(os.id) || []
+      const services = store.getOsServices(os.id) || []
+      const childOsNodes = childOsList
+        .map(child => buildOsSubtree(child, depth + 1, false))
+        .filter(Boolean)
+
+      const serviceNodes = services.map(svc => ({
+        key: `svc-${svc.id}`,
+        type: 'service',
+        data: svc,
+        depth: depth + 1,
+        matched: matchesService(svc, q)
+      }))
+
+      const selfMatched = matchesOs(os, q)
+      const descendantMatched =
+        childOsNodes.some(n => n.matched || n.descendantMatched) ||
+        serviceNodes.some(n => n.matched)
+
+      return {
+        key: `os-${os.id}`,
+        type: 'os_instance',
+        data: os,
+        depth,
+        isOrphan,
+        hasChildren: childOsNodes.length > 0 || serviceNodes.length > 0,
+        childOsNodes,
+        serviceNodes,
+        matched: selfMatched,
+        descendantMatched
+      }
+    }
+
+    const rootNodes = roots
+      .map(({ os, isOrphan }) => buildOsSubtree(os, 1, isOrphan))
+      .filter(Boolean)
+
+    // Cycle safety: any remaining unvisited OS on this host becomes a top-level orphan node
+    hostOsList.forEach(os => {
+      if (!visited.has(os.id)) {
+        const node = buildOsSubtree(os, 1, true)
+        if (node) rootNodes.push(node)
+      }
+    })
+
+    const hostMatched = matchesComputer(computer, q)
+    const anyChildMatched = rootNodes.some(n => n.matched || n.descendantMatched)
+
+    if (q && !hostMatched && !anyChildMatched) {
+      return null
+    }
+
+    const rows = []
+    const flatten = (node, forceShowAll) => {
+      const showNode = !q || forceShowAll || node.matched || node.descendantMatched
+      if (!showNode) return
+      rows.push(node)
+
+      if (isOsExpanded(node.data.id)) {
+        const showAllChildren = forceShowAll || node.matched
+        node.childOsNodes.forEach(child => flatten(child, showAllChildren))
+        node.serviceNodes.forEach(svc => {
+          if (!q || showAllChildren || svc.matched) {
+            rows.push(svc)
+          }
+        })
+      }
+    }
+
+    rootNodes.forEach(node => flatten(node, hostMatched))
+
+    return {
+      computer,
+      matched: hostMatched,
+      hasChildren: rootNodes.length > 0,
+      rows
+    }
+  }
+
+  return store.state.computers.map(buildHostTree).filter(Boolean)
+})
 
 const selectNode = (type, data) => {
   selectedType.value = type
@@ -212,19 +455,11 @@ const toggleExpand = (id) => {
 
 const expandAll = () => {
   const ids = []
-  // 展开所有 host
   store.state.computers.forEach(c => {
     ids.push(`host-${c.id}`)
   })
-  // 展开所有 OS 实例
   store.state.allOsInstances.forEach(os => {
     ids.push(`os-${os.id}`)
-  })
-  // 展开所有子 VM/LXC 的服务
-  store.state.allOsInstances.forEach(os => {
-    if (os.parentOsId) {
-      ids.push(`child-os-${os.id}`)
-    }
   })
   expandedIds.value = ids
 }
@@ -233,30 +468,21 @@ const collapseAll = () => {
   expandedIds.value = []
 }
 
-// Watch for data to be loaded, then expand all
+// Only auto-expand once on initial data load so user's expand/collapse choices persist
 watch(
   () => store.state.computers.length,
   (newLen) => {
-    if (newLen > 0) {
-      setTimeout(() => expandAll(), 100)
+    if (newLen > 0 && !hasInitialExpanded.value) {
+      hasInitialExpanded.value = true
+      expandAll()
     }
   },
   { immediate: true }
 )
 
-watch(
-  () => store.state.services.length,
-  () => {
-    // Re-expand when services are loaded
-    if (store.state.computers.length > 0) {
-      expandAll()
-    }
-  }
-)
-
 onMounted(() => {
-  // Initial expand if data already loaded
-  if (store.state.computers.length > 0) {
+  if (store.state.computers.length > 0 && !hasInitialExpanded.value) {
+    hasInitialExpanded.value = true
     expandAll()
   }
 })
@@ -271,38 +497,115 @@ onMounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 16px; /* 缩小头部间距 */
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 14px;
 }
 
 .header-actions {
   display: flex;
-  gap: 12px;
+  align-items: center;
+  gap: 8px;
+}
+
+.topology-search {
+  width: 240px;
+}
+
+/* Compact Dashboard Overview Stats Bar */
+.overview-stats {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  background: var(--bg-white, #ffffff);
+  border: 1px solid var(--border-light, #e4e7ed);
+  border-radius: var(--radius-lg, 8px);
+  padding: 10px 16px;
+  margin-bottom: 14px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.02);
+}
+
+.stat-item {
+  flex: 1;
+  min-width: 82px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.stat-value {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, monospace);
+  font-size: 1rem;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.2;
+}
+
+.stat-value small {
+  font-size: 0.7rem;
+  font-weight: 500;
+  color: #64748b;
+}
+
+.stat-item.has-idle .stat-value {
+  color: #d97706;
+}
+
+.stat-label {
+  font-size: 0.72rem;
+  color: #64748b;
+}
+
+.stat-divider {
+  width: 1px;
+  height: 26px;
+  background: var(--border-light, #e4e7ed);
 }
 
 .topology-container {
   background: var(--bg-white, #ffffff);
   border: 1px solid var(--border-light, #e4e7ed);
   border-radius: var(--radius-lg, 8px);
-  padding: 12px 16px; /* 缩小外围留白 */
-  max-height: calc(100vh - 140px);
+  padding: 12px 16px;
+  min-height: 180px;
+  max-height: calc(100vh - 220px);
   overflow-y: auto;
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.03);
 }
 
-/* ✨ 强制压缩 HTML 中写死的 margin-bottom */
-.topology-container > div { margin-bottom: 2px !important; }
-.tree-children > div { margin-bottom: 0px !important; }
+.host-block {
+  margin-bottom: 4px;
+}
 
-/* --- 核心：收紧树节点行高 --- */
+.tree-row {
+  display: flex;
+  align-items: stretch;
+}
+
+.tree-guide {
+  width: 18px;
+  margin-left: 16px;
+  border-left: 1px solid #cbd5e1;
+  flex-shrink: 0;
+}
+
+.tree-guide.dashed {
+  border-left-style: dashed;
+}
+
 .tree-node {
+  flex: 1;
   display: flex;
   align-items: center;
-  padding: 3px 8px; /* ✨ 从 2px 8px 改为 3px，让文本高度更均衡 */
-  margin-bottom: 1px; /* ✨ 统一节点间距，拒绝松散 */
+  padding: 3px 8px;
+  margin-bottom: 1px;
   border-radius: 4px;
   cursor: pointer;
   transition: all 0.15s ease;
   border: 1px solid transparent;
+  min-width: 0;
 }
 
 .tree-node:hover {
@@ -310,10 +613,15 @@ onMounted(() => {
   border-color: #f1f5f9;
 }
 
+.tree-node.matched {
+  background: var(--primary-bg, #e0f2fe);
+  border-color: var(--primary-lighter, #7dd3fc);
+}
+
 .tree-node.active {
-  background: #eff6ff;
-  border-color: #bfdbfe;
-  box-shadow: inset 3px 0 0 var(--primary-color, #409eff);
+  background: var(--primary-bg, #e0f2fe);
+  border-color: var(--primary-lighter, #7dd3fc);
+  box-shadow: inset 3px 0 0 var(--primary-color);
 }
 
 .node-info {
@@ -321,17 +629,19 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   padding-right: 4px;
+  min-width: 0;
 }
 
-/* ✨ 缩小字体，提升专业感 */
 .node-name {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 4px;
   font-weight: 500;
   color: #1e293b;
-  font-size: 0.8125rem; /* 约 13px，紧凑型后台标准字体 */
+  font-size: 0.8125rem;
 }
 
 .node-notes {
@@ -346,11 +656,14 @@ onMounted(() => {
   font-size: 0.7rem;
   color: #64748b;
   background: #f1f5f9;
-  padding: 0 4px;
+  padding: 1px 5px;
   border-radius: 3px;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
-/* --- ✨ 统一图标尺寸和中性灰骨架色 --- */
 .node-icon {
   width: 24px;
   height: 24px;
@@ -369,28 +682,27 @@ onMounted(() => {
   align-items: center;
 }
 
-/* 各层级的灰色微调：层级越高颜色越深 */
-.host-node .node-icon { background: #475569; } /* slate-600 */
-.os-node .node-icon { background: #64748b; } /* slate-500 */
-.os-node.is-parent .node-icon { background: #64748b; } /* slate-500 */
-.vm-node .node-icon { background: #94a3b8; } /* slate-400 */
+.host-node .node-icon { background: #475569; }
+.os-node .node-icon { background: #64748b; }
+.os-node.is-parent .node-icon { background: #64748b; }
+.vm-node .node-icon { background: #94a3b8; }
 
 .service-node {
-  padding: 2px 8px; /* ✨ 最后一层极度压缩，体现从属感 */
+  padding: 2px 8px;
   margin-bottom: 0;
 }
 
-/* --- 统一所有图标的占位盒模型 --- */
 .service-node .node-icon {
-  width: 24px;  /* ✨ 核心修复：强制与上面的实心图标 24px 同宽 */
+  width: 24px;
   height: 24px;
-  margin-right: 6px; /* ✨ 强制与上面的图标保持相同的右边距 */
+  margin-right: 6px;
   background: transparent;
   color: #94a3b8;
   border-radius: 0;
   box-shadow: none;
   justify-content: center;
 }
+
 .node-expand {
   width: 20px;
   height: 20px;
@@ -408,37 +720,30 @@ onMounted(() => {
   color: #475569;
 }
 
-/* 统一控制所有层级的左侧缩进容器 */
-.tree-children,
-.vm-children,
-.child-services {
-  /* ✨ 核心算式：8px(父级padding) + 12px(图标中点) = 20px */
-  margin-left: 20px; 
-  padding-left: 14px; /* 竖线到子节点文字的呼吸距离 */
-  border-left: 1px solid #cbd5e1; /* ✨ 改用 1px 细线，显得更清晰锐利 */
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+  margin-right: 2px;
 }
 
-/* 服务层用虚线区分 */
-.child-services {
-  border-left-style: dashed; 
+.status-dot.online {
+  background: #10b981;
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.2);
 }
 
-/* ✨ 修复导致结构崩溃的“罪魁祸首” */
-.child-os-wrapper {
-  padding-left: 0; /* 删掉这里多余的边距，交给上面统一控制 */
-  margin-left: 0;
-  margin-bottom: 0;
+.status-dot.offline {
+  background: #ef4444;
+  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.2);
 }
 
-/* 隐藏最后一个子节点的连接线尾巴（可选美化） */
-.child-services:last-child {
-  margin-bottom: 4px;
-}
 :deep(.el-tag) {
   line-height: 1;
   display: inline-flex;
   align-items: center;
-  padding: 1px 5px; /* 压缩原生 Tag 的高度 */
+  padding: 1px 5px;
   height: auto;
 }
 </style>

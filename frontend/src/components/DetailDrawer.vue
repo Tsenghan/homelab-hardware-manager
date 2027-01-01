@@ -11,7 +11,6 @@
       <!-- 物理主机详情 -->
       <template v-if="type === 'computer'">
         <div class="detail-container">
-          <!-- 基本信息 -->
           <div class="section-title"><el-icon><InfoFilled /></el-icon> 基本信息</div>
           <div class="info-section">
             <div class="info-row"><span class="label">名称</span><span class="value">{{ data.name }}</span></div>
@@ -19,7 +18,6 @@
             <div v-if="data.remarks" class="info-row"><span class="label">备注</span><span class="value">{{ data.remarks }}</span></div>
           </div>
 
-          <!-- 硬件 -->
           <div class="section-title" style="margin-top:20px;"><Cpu theme="outline" size="14" stroke="currentColor" /> CPU</div>
           <div v-for="cpu in getComputerCpus(data.id)" :key="cpu.id" class="hardware-item col-item">
             <div class="item-name">{{ cpu.model }}</div>
@@ -30,18 +28,17 @@
           <div class="section-title" style="margin-top:16px;"><MemoryOne theme="outline" size="14" stroke="currentColor" /> 内存</div>
           <div v-for="ram in getComputerRams(data.id)" :key="ram.id" class="hardware-item col-item">
             <div class="item-name">{{ ram.brand }} {{ ram.model }}</div>
-            <div class="item-meta">{{ ram.capacity }}GB {{ ram.type }}</div>
+            <div class="item-meta">{{ store.formatCapacity(ram.capacity) }} {{ ram.type }}</div>
           </div>
           <div v-if="getComputerRams(data.id).length === 0" class="empty-text">暂无内存</div>
 
           <div class="section-title" style="margin-top:16px;"><HardDisk theme="outline" size="14" stroke="currentColor" /> 硬盘</div>
           <div v-for="disk in getComputerDisks(data.id)" :key="disk.id" class="hardware-item col-item">
             <div class="item-name">{{ disk.brand }} {{ disk.model }}</div>
-            <div class="item-meta">{{ disk.capacity }}GB {{ disk.interface }}</div>
+            <div class="item-meta">{{ store.formatCapacity(disk.capacity) }} {{ disk.interface }}</div>
           </div>
           <div v-if="getComputerDisks(data.id).length === 0" class="empty-text">暂无硬盘</div>
 
-          <!-- 系统 -->
           <div class="section-title" style="margin-top:16px;">
             <ComputerOne theme="outline" size="14" stroke="currentColor" /> 系统
             <el-button size="small" type="primary" @click="emit('open-add-os', data.id)" style="margin-left:8px">+ 添加</el-button>
@@ -71,12 +68,17 @@
             <div class="info-row"><span class="label">名称</span><span class="value">{{ data.name }}</span></div>
             <div class="info-row"><span class="label">类型</span><span class="value"><el-tag size="small" :style="getOsTypeStyle(data.type)">{{ data.type }}</el-tag></span></div>
             <div class="info-row"><span class="label">IP</span><span class="value ip">{{ data.ipAddress || '未分配' }}</span></div>
+            <div v-if="data.port" class="info-row"><span class="label">端口</span><span class="value mono">{{ data.port }}</span></div>
+            <div v-if="data.macAddress" class="info-row"><span class="label">MAC</span><span class="value mono">{{ data.macAddress }}</span></div>
+            <div v-if="data.pciePassthrough" class="info-row"><span class="label">PCIe直通</span><span class="value">{{ data.pciePassthrough }}</span></div>
             <div class="info-row"><span class="label">宿主</span><span class="value">{{ data.computerName }}</span></div>
             <div v-if="data.notes" class="info-row"><span class="label">备注</span><span class="value">{{ data.notes }}</span></div>
           </div>
 
-          <div style="display:flex;gap:12px;margin-top:16px;">
-            <el-button type="primary" @click="openEditOsDialog"><el-icon><Edit /></el-icon> 编辑配置</el-button>
+          <div class="os-actions">
+            <el-button type="primary" size="small" @click="openEditOsDialog"><el-icon><Edit /></el-icon> 编辑配置</el-button>
+            <el-button size="small" @click="emit('open-add-service', data.id)">+ 添加服务</el-button>
+            <el-button size="small" @click="emit('open-add-os', { computerId: data.computerId, parentOsId: data.id })">+ 添加子系统</el-button>
           </div>
 
           <div class="section-title" style="margin-top:20px;"><System theme="outline" size="14" stroke="currentColor" /> 运行服务</div>
@@ -100,7 +102,10 @@
             <div v-if="data.description" class="info-row"><span class="label">描述</span><span class="value">{{ data.description }}</span></div>
           </div>
           <div class="service-actions">
-            <el-button @click="openServiceUrl"><el-icon><Link /></el-icon> 访问</el-button>
+            <el-button type="primary" @click="handleSmartAction">
+              <el-icon><Link v-if="smartAction.mode === 'open'" /><CopyDocument v-else /></el-icon>
+              {{ smartAction.label }}
+            </el-button>
             <el-button @click="copyServiceUrl"><el-icon><CopyDocument /></el-icon> 复制</el-button>
             <el-button @click="openEditServiceDialog"><el-icon><Edit /></el-icon> 编辑</el-button>
             <el-button type="danger" @click="confirmDeleteService"><el-icon><Delete /></el-icon> 删除</el-button>
@@ -124,7 +129,7 @@ const props = defineProps({
   data: Object
 })
 
-const emit = defineEmits(['update:modelValue', 'refresh', 'open-add-os', 'open-edit-os', 'open-edit-service'])
+const emit = defineEmits(['update:modelValue', 'refresh', 'open-add-os', 'open-edit-os', 'open-add-service', 'open-edit-service'])
 const store = useAppStore()
 const openDrawer = inject('openDrawer')
 
@@ -141,6 +146,8 @@ const drawerSize = computed(() => {
   return props.type === 'os_instance' ? '480px' : '400px'
 })
 
+const smartAction = computed(() => store.getSmartServiceAction(props.data))
+
 const handleClose = () => {
   emit('update:modelValue', false)
 }
@@ -152,7 +159,6 @@ const getComputerOsInstances = (cid) => store.getComputerOsInstances(cid)
 const getOsServices = (osId) => store.getOsServices(osId)
 const getOsInstanceName = (id) => store.getOsInstanceName(id)
 
-// 获取 OS 类型标签样式
 const getOsTypeStyle = (typeName) => {
   const color = store.state.typeConfigs.find(t => t.category === 'os_type' && t.name === typeName)?.color || '#f59e0b'
   return {
@@ -162,7 +168,6 @@ const getOsTypeStyle = (typeName) => {
   }
 }
 
-// 获取服务类型标签样式
 const getServiceTypeStyle = (typeName) => {
   const color = store.state.typeConfigs.find(t => t.category === 'service_type' && t.name === typeName)?.color || '#909399'
   return {
@@ -192,16 +197,29 @@ const confirmDeleteOs = (os) => {
   }).catch(() => {})
 }
 
-const openServiceUrl = () => {
-  if (props.data) {
-    window.open(`${props.data.protocol}://${props.data.ip_address}:${props.data.port}`, '_blank')
+const handleSmartAction = async () => {
+  if (!props.data) return
+  const action = smartAction.value
+  if (action.mode === 'open') {
+    window.open(action.value, '_blank')
+    return
+  }
+  try {
+    await store.copyToClipboard(action.value)
+    ElMessage.success(`已复制: ${action.value}`)
+  } catch {
+    ElMessage.error('复制失败')
   }
 }
 
-const copyServiceUrl = () => {
-  if (props.data) {
-    navigator.clipboard.writeText(`${props.data.protocol}://${props.data.ip_address}:${props.data.port}`)
+const copyServiceUrl = async () => {
+  if (!props.data) return
+  const value = `${props.data.protocol}://${props.data.ip_address}:${props.data.port}`
+  try {
+    await store.copyToClipboard(value)
     ElMessage.success('已复制')
+  } catch {
+    ElMessage.error('复制失败')
   }
 }
 
@@ -301,7 +319,7 @@ const confirmDeleteService = () => {
 }
 
 .hardware-item:hover {
-  background: #ecf5ff;
+  background: var(--primary-bg, #f0f9ff);
 }
 
 .item-content {
@@ -328,6 +346,7 @@ const confirmDeleteService = () => {
   flex-direction: column;
   align-items: flex-start;
   gap: 4px;
+  cursor: pointer;
 }
 
 .service-item .item-name {
@@ -357,26 +376,16 @@ const confirmDeleteService = () => {
   font-size: 0.8125rem;
 }
 
-.info-row.full-row {
+.os-actions {
   display: flex;
-  gap: 16px;
-  padding: 0;
-  background: transparent;
-}
-
-.info-row.full-row .info-content {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.info-row.full-row .info-content .info-row {
-  padding: 6px 10px;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
 }
 
 .service-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 16px;
   padding-top: 16px;

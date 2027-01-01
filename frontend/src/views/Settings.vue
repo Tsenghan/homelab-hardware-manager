@@ -1,5 +1,5 @@
 <template>
-  <div class="settings-view">
+  <div class="settings-view" v-loading="store.state.loading">
     <div class="view-header">
       <h2 class="page-title">配置管理</h2>
     </div>
@@ -127,16 +127,61 @@
           </el-tag>
         </div>
       </div>
-    </div> <div class="import-export-section">
+    </div>
+    <div class="import-export-section">
       <span class="section-label">导入导出</span>
       <div class="import-export-actions">
         <el-button @click="handleExport">
-          <el-icon><Upload /></el-icon> 备份
+          <el-icon><Upload /></el-icon> JSON 备份
         </el-button>
+        <el-button @click="handleExportMarkdown">
+          <el-icon><Document /></el-icon> 导出 Markdown
+        </el-button>
+        <el-button @click="handleExportCsv">
+          <el-icon><Document /></el-icon> 导出 CSV
+        </el-button>
+        <el-radio-group v-model="importMode" size="small" class="import-mode-group">
+          <el-radio-button value="merge">合并导入</el-radio-button>
+          <el-radio-button value="replace">覆盖导入</el-radio-button>
+        </el-radio-group>
         <el-button @click="triggerImport">
           <el-icon><Download /></el-icon> 导入配置及数据
         </el-button>
         <input ref="fileInput" type="file" accept=".json" style="display:none" @change="handleImport" />
+      </div>
+    </div>
+
+    <div class="audit-log-section">
+      <div class="section-header">
+        <span class="settings-section-title">变更日志</span>
+        <el-button size="small" :loading="loadingLogs" @click="loadLogs">
+          <el-icon v-if="!loadingLogs"><Refresh /></el-icon> 刷新
+        </el-button>
+      </div>
+      <div class="audit-table-wrapper">
+        <el-table :data="auditLogs" stripe size="small" style="width: 100%" max-height="360">
+          <template #empty>
+            <el-empty description="暂无变更记录" :image-size="60" />
+          </template>
+          <el-table-column prop="created_at" label="时间" width="170">
+            <template #default="{ row }">
+              <span class="mono-time">{{ formatLogTime(row.created_at || row.createdAt) }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column prop="entity_type" label="对象" width="120">
+            <template #default="{ row }">
+              {{ row.entity_type || row.entityType || '—' }}
+            </template>
+          </el-table-column>
+          <el-table-column prop="action" label="操作" width="90" align="center">
+            <template #default="{ row }">
+              <el-tag size="small" :type="getActionTagType(row.action)">
+                {{ row.action || '—' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="summary" label="摘要" min-width="240" show-overflow-tooltip />
+        </el-table>
       </div>
     </div>
 
@@ -149,7 +194,7 @@
         <el-form-item label="名称" required>
           <el-input v-model="editForm.name" placeholder="名称" />
         </el-form-item>
-        <el-form-item label="颜色">
+        <el-form-item v-if="showEditColorPicker" label="颜色">
           <el-color-picker v-model="editForm.color" />
         </el-form-item>
       </el-form>
@@ -243,16 +288,54 @@
   </div> </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 
 // eslint-disable-next-line no-undef
 const version = __APP_VERSION__
-import { Plus, Upload, Download } from '@element-plus/icons-vue'
+import { Plus, Upload, Download, Document, Refresh } from '@element-plus/icons-vue'
 import { useAppStore } from '../stores/app'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 const store = useAppStore()
 const fileInput = ref(null)
+const importMode = ref('merge')
+const loadingLogs = ref(false)
+
+const auditLogs = computed(() => store.state.auditLogs || [])
+
+const loadLogs = async () => {
+  if (typeof store.loadAuditLogs !== 'function') return
+  loadingLogs.value = true
+  try {
+    await store.loadAuditLogs(100)
+  } catch (e) {
+    ElMessage.error(getErrorMessage(e, '加载变更日志失败'))
+  } finally {
+    loadingLogs.value = false
+  }
+}
+
+const formatLogTime = (ts) => {
+  if (!ts) return '—'
+  const d = new Date(ts)
+  if (isNaN(d.getTime())) return String(ts)
+  return d.toLocaleString('zh-CN', { hour12: false })
+}
+
+const getActionTagType = (action) => {
+  const a = String(action || '').toLowerCase()
+  if (a === 'create' || a === 'add') return 'success'
+  if (a === 'delete' || a === 'remove') return 'danger'
+  if (a === 'update' || a === 'edit') return 'warning'
+  if (a === 'import') return 'info'
+  return ''
+}
+
+onMounted(() => {
+  loadLogs()
+})
+
+const NON_COLOR_CATEGORIES = ['disk_interface', 'disk_file_system', 'disk_mount_method']
 
 const showAddOsDialog = ref(false)
 const showAddProtocolDialog = ref(false)
@@ -262,34 +345,89 @@ const showAddFileSystemDialog = ref(false)
 const showAddMountMethodDialog = ref(false)
 const showEditDialog = ref(false)
 const editingItem = ref(null)
-const editForm = ref({ name: '', color: '#409EFF' })
+const editForm = ref({ name: '', color: '#036ea0' })
 
-const newOsType = ref({ name: '', color: '#409EFF' })
-const newProtocol = ref({ name: '', color: '#409EFF' })
-const newServiceType = ref({ name: '', color: '#409EFF' })
+const showEditColorPicker = computed(() => {
+  return editingItem.value && !NON_COLOR_CATEGORIES.includes(editingItem.value.category)
+})
+
+const newOsType = ref({ name: '', color: '#036ea0' })
+const newProtocol = ref({ name: '', color: '#036ea0' })
+const newServiceType = ref({ name: '', color: '#036ea0' })
 const newDiskInterface = ref({ name: '' })
 const newFileSystem = ref({ name: '' })
 const newMountMethod = ref({ name: '' })
+
+const getErrorMessage = (e, fallback = '操作失败') => {
+  return e?.response?.data?.error || e?.message || fallback
+}
 
 const triggerImport = () => {
   fileInput.value.click()
 }
 
-const handleExport = () => {
-  store.exportData()
+const handleExport = async () => {
+  try {
+    await store.exportData()
+  } catch (e) {
+    ElMessage.error(getErrorMessage(e, '导出失败'))
+  }
+}
+
+const handleExportMarkdown = async () => {
+  if (typeof store.exportMarkdown !== 'function') {
+    ElMessage.warning('导出 Markdown 功能暂不可用')
+    return
+  }
+  try {
+    await store.exportMarkdown()
+    ElMessage.success('Markdown 导出成功')
+  } catch (e) {
+    ElMessage.error(getErrorMessage(e, '导出 Markdown 失败'))
+  }
+}
+
+const handleExportCsv = async () => {
+  if (typeof store.exportCsv !== 'function') {
+    ElMessage.warning('导出 CSV 功能暂不可用')
+    return
+  }
+  try {
+    await store.exportCsv()
+    ElMessage.success('CSV 导出成功')
+  } catch (e) {
+    ElMessage.error(getErrorMessage(e, '导出 CSV 失败'))
+  }
 }
 
 const handleImport = async (event) => {
   const file = event.target.files[0]
+  event.target.value = ''
   if (!file) return
 
-  try {
-    await store.importData(file)
-    ElMessage.success('导入成功')
-  } catch (e) {
-    ElMessage.error('导入失败: ' + e.message)
+  const mode = importMode.value
+  if (mode === 'replace') {
+    try {
+      await ElMessageBox.confirm(
+        '覆盖导入将会清空现有全部配置与数据，并替换为备份文件中的内容。确定继续吗？',
+        '确认覆盖导入',
+        {
+          confirmButtonText: '确定覆盖',
+          cancelButtonText: '取消',
+          type: 'warning'
+        }
+      )
+    } catch {
+      return
+    }
   }
-  event.target.value = ''
+
+  try {
+    await store.importData(file, mode)
+    ElMessage.success(mode === 'replace' ? '覆盖导入成功' : '合并导入成功')
+  } catch (e) {
+    ElMessage.error('导入失败: ' + getErrorMessage(e))
+  }
 }
 
 const osTypeList = computed(() =>
@@ -343,13 +481,13 @@ const addType = async (category) => {
     await store.addTypeConfig(category, form.name.trim(), form.color)
     form.name = ''
     if (category === 'os_type') {
-      form.color = '#409EFF'
+      form.color = '#036ea0'
       showAddOsDialog.value = false
     } else if (category === 'protocol') {
-      form.color = '#409EFF'
+      form.color = '#036ea0'
       showAddProtocolDialog.value = false
     } else if (category === 'service_type') {
-      form.color = '#409EFF'
+      form.color = '#036ea0'
       showAddServiceTypeDialog.value = false
     } else if (category === 'disk_interface') {
       showAddDiskInterfaceDialog.value = false
@@ -360,13 +498,13 @@ const addType = async (category) => {
     }
     ElMessage.success('添加成功')
   } catch (e) {
-    ElMessage.error('添加失败')
+    ElMessage.error(getErrorMessage(e, '添加失败'))
   }
 }
 
 const openEditDialog = (item, category) => {
-  editingItem.value = item
-  editForm.value = { name: item.name, color: item.color }
+  editingItem.value = { ...item, category: category || item.category }
+  editForm.value = { name: item.name, color: item.color || '#036ea0' }
   showEditDialog.value = true
 }
 
@@ -376,11 +514,18 @@ const saveEdit = async () => {
     return
   }
   try {
-    await store.updateTypeConfig(editingItem.value.id, { name: editForm.value.name.trim(), color: editForm.value.color })
+    const payload = {
+      category: editingItem.value.category,
+      name: editForm.value.name.trim()
+    }
+    if (showEditColorPicker.value) {
+      payload.color = editForm.value.color
+    }
+    await store.updateTypeConfig(editingItem.value.id, payload)
     showEditDialog.value = false
     ElMessage.success('保存成功')
   } catch (e) {
-    ElMessage.error('保存失败')
+    ElMessage.error(getErrorMessage(e, '保存失败'))
   }
 }
 
@@ -394,7 +539,7 @@ const confirmDeleteType = (item) => {
       await store.deleteTypeConfig(item.id)
       ElMessage.success('删除成功')
     } catch (e) {
-      ElMessage.error('删除失败')
+      ElMessage.error(getErrorMessage(e, '删除失败'))
     }
   }).catch(() => {})
 }
@@ -550,13 +695,39 @@ const confirmDeleteType = (item) => {
 
 .import-export-actions {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 12px;
+}
+
+.import-mode-group {
+  display: inline-flex;
+  align-items: center;
 }
 
 .import-export-actions .el-button {
   border-radius: 6px;
   font-size: 0.8125rem;
   padding: 8px 16px;
+}
+
+.audit-log-section {
+  background: var(--bg-white, #ffffff);
+  padding: 20px;
+  border-radius: var(--radius-lg, 12px);
+  border: 1px solid var(--border-light, #e4e7ed);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.03);
+  margin-top: 24px;
+}
+
+.audit-table-wrapper {
+  overflow-x: auto;
+}
+
+.mono-time {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Consolas, monospace);
+  font-size: 12px;
+  color: var(--text-secondary, #64748b);
 }
 
 .version-footer {

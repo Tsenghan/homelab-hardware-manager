@@ -36,7 +36,6 @@ WORKDIR /app
 # Install dependencies
 COPY backend/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-RUN pip install --no-cache-dir gunicorn
 
 # Copy backend source
 COPY backend/ ./backend/
@@ -45,8 +44,12 @@ COPY wsgi.py .
 # Copy built frontend from stage 1
 COPY --from=frontend-builder /app/dist ./dist
 
-# Create data directory for SQLite
-RUN mkdir -p backend/data
+# Create data directory and non-root user
+RUN mkdir -p backend/data && \
+    useradd --create-home --shell /bin/bash appuser && \
+    chown -R appuser:appuser /app
+
+USER appuser
 
 # Labels
 LABEL version="${VERSION}"
@@ -58,4 +61,4 @@ ENV APP_VERSION=${VERSION}
 
 EXPOSE 5000
 
-CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--workers", "2", "--threads", "4", "wsgi:app"]
+CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--workers", "1", "--threads", "4", "wsgi:app"]

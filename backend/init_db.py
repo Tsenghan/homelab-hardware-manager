@@ -90,15 +90,18 @@ def load_example_data():
     db.session.commit()
 
     # ==================== IP Groups ====================
-    ip_groups = [
-        IpGroup(name='网络设备', subnet='192.168.1.0/24', start_ip='192.168.1.1', end_ip='192.168.1.20'),
-        IpGroup(name='物理服务器', subnet='192.168.1.0/24', start_ip='192.168.1.50', end_ip='192.168.1.80'),
-        IpGroup(name='宿主机', subnet='192.168.1.0/24', start_ip='192.168.1.100', end_ip='192.168.1.110'),
-        IpGroup(name='虚拟机/LXC', subnet='192.168.1.0/24', start_ip='192.168.1.120', end_ip='192.168.1.200'),
-        IpGroup(name='Docker容器', subnet='192.168.1.0/24', start_ip='192.168.1.201', end_ip='192.168.1.230'),
-        IpGroup(name='预留地址', subnet='192.168.1.0/24', start_ip='192.168.1.240', end_ip='192.168.1.254'),
+    ip_group_defs = [
+        ('网络设备', '192.168.1.0/24', '192.168.1.1', '192.168.1.20'),
+        ('物理服务器', '192.168.1.0/24', '192.168.1.50', '192.168.1.80'),
+        ('宿主机', '192.168.1.0/24', '192.168.1.100', '192.168.1.110'),
+        ('虚拟机/LXC', '192.168.1.0/24', '192.168.1.120', '192.168.1.200'),
+        ('Docker容器', '192.168.1.0/24', '192.168.1.201', '192.168.1.230'),
+        ('预留地址', '192.168.1.0/24', '192.168.1.240', '192.168.1.254'),
     ]
-    db.session.add_all(ip_groups)
+    for name, subnet, start_ip, end_ip in ip_group_defs:
+        existing = IpGroup.query.filter_by(name=name, start_ip=start_ip, end_ip=end_ip).first()
+        if not existing:
+            db.session.add(IpGroup(name=name, subnet=subnet, start_ip=start_ip, end_ip=end_ip))
     db.session.commit()
 
     # ==================== Physical Server 1: PVE-Server-1 ====================

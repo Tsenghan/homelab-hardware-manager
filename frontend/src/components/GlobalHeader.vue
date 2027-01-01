@@ -10,19 +10,73 @@
       <GlobalSearch @select="handleSearchSelect" />
     </div>
     <div class="header-right">
+      <el-tooltip :content="isDark ? '切换到浅色模式' : '切换到深色模式'" placement="bottom">
+        <el-button circle @click="toggleTheme" :aria-label="isDark ? '切换到浅色模式' : '切换到深色模式'">
+          <el-icon>
+            <Sunny v-if="isDark" />
+            <Moon v-else />
+          </el-icon>
+        </el-button>
+      </el-tooltip>
+      <el-button
+        v-if="store.state.authEnabled && store.state.authenticated"
+        size="small"
+        @click="handleLogout"
+      >
+        <el-icon style="margin-right: 4px"><SwitchButton /></el-icon>
+        退出
+      </el-button>
     </div>
   </header>
 </template>
 
 <script setup>
-import GlobalSearch from './GlobalSearch.vue'
+import { ref, onMounted } from 'vue'
+import { Sunny, Moon, SwitchButton } from '@element-plus/icons-vue'
 import { Computer } from '@icon-park/vue-next'
+import { ElMessage } from 'element-plus'
+import GlobalSearch from './GlobalSearch.vue'
+import { useAppStore } from '../stores/app'
+
+const THEME_KEY = 'homelab-theme'
 
 const emit = defineEmits(['search'])
+const store = useAppStore()
+const isDark = ref(false)
+
+const applyTheme = (theme) => {
+  const normalized = theme === 'dark' ? 'dark' : 'light'
+  isDark.value = normalized === 'dark'
+  document.documentElement.dataset.theme = normalized
+}
+
+const toggleTheme = () => {
+  const next = isDark.value ? 'light' : 'dark'
+  localStorage.setItem(THEME_KEY, next)
+  applyTheme(next)
+}
+
+const handleLogout = async () => {
+  try {
+    await store.logout()
+    ElMessage.success('已退出登录')
+  } catch {
+    ElMessage.error('退出失败')
+  }
+}
 
 const handleSearchSelect = (result) => {
   emit('search', result)
 }
+
+onMounted(() => {
+  const saved = localStorage.getItem(THEME_KEY)
+  if (saved) {
+    applyTheme(saved)
+  } else {
+    applyTheme('light')
+  }
+})
 </script>
 
 <style scoped>
@@ -65,6 +119,7 @@ const handleSearchSelect = (result) => {
 
 .header-right {
   display: flex;
+  align-items: center;
   gap: 8px;
 }
 
@@ -77,5 +132,6 @@ const handleSearchSelect = (result) => {
 .header-right .el-button:hover {
   background: var(--bg-gray-50);
   border-color: var(--bg-gray-300);
+  color: var(--primary-color);
 }
 </style>

@@ -7,22 +7,25 @@
       @input="handleSearch"
       @focus="showResults = true"
       @blur="handleBlur"
+      @keydown="handleInputKeydown"
     >
       <template #prefix>
         <el-icon><Search /></el-icon>
       </template>
     </el-input>
 
-    <div v-if="showResults && searchResults.length > 0" class="search-results">
+    <div v-if="showResults && flatResults.length > 0" class="search-results">
       <div v-for="(group, category) in groupedResults" :key="category" class="result-group">
         <div class="result-category">{{ getCategoryLabel(category) }}</div>
         <div
           v-for="item in group"
-          :key="item.id"
+          :key="`${category}-${item.id}`"
           class="result-item"
+          :class="{ 'is-active': item._flatIndex === activeIndex }"
+          @mouseenter="activeIndex = item._flatIndex"
           @mousedown.prevent="selectResult(item, category, $event)"
         >
-          <component :is="getCategoryIcon(category)" theme="outline" size="18" stroke="#409EFF" class="result-icon" />
+          <component :is="getCategoryIcon(category)" theme="outline" size="18" stroke="var(--primary-color, #036ea0)" class="result-icon" />
           <div class="result-info">
             <div class="result-name">{{ item.name || item.model }}</div>
             <div class="result-meta">{{ getItemMeta(item, category) }}</div>
@@ -45,19 +48,30 @@ const store = useAppStore()
 const searchQuery = ref('')
 const showResults = ref(false)
 const searchResults = ref([])
+const activeIndex = ref(-1)
 
 const groupedResults = computed(() => {
   const groups = {}
+  let idx = 0
   searchResults.value.forEach(item => {
     if (!groups[item.category]) {
       groups[item.category] = []
     }
-    groups[item.category].push(item)
+    groups[item.category].push({ ...item, _flatIndex: idx++ })
   })
   return groups
 })
 
+const flatResults = computed(() => {
+  const list = []
+  Object.values(groupedResults.value).forEach(group => {
+    list.push(...group)
+  })
+  return list
+})
+
 const handleSearch = () => {
+  activeIndex.value = -1
   if (searchQuery.value.length < 1) {
     searchResults.value = []
     return
@@ -79,22 +93,51 @@ const handleSearch = () => {
       item.model,
       item.brand,
       item.ip_address,
+      item.ipAddress,
       item.ip,
       item.remarks,
+      item.notes,
       item.location,
       item.description
     ].filter(Boolean).join(' ').toLowerCase()
     return searchText.includes(q)
   }).slice(0, 15)
+  showResults.value = true
+}
+
+const handleInputKeydown = (e) => {
+  if (!showResults.value && e.key !== 'Escape') {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      showResults.value = true
+    }
+  }
+  const total = flatResults.value.length
+  if (e.key === 'ArrowDown') {
+    if (total === 0) return
+    e.preventDefault()
+    activeIndex.value = (activeIndex.value + 1) % total
+  } else if (e.key === 'ArrowUp') {
+    if (total === 0) return
+    e.preventDefault()
+    activeIndex.value = activeIndex.value <= 0 ? total - 1 : activeIndex.value - 1
+  } else if (e.key === 'Enter') {
+    if (total === 0) return
+    e.preventDefault()
+    const target = activeIndex.value >= 0 ? flatResults.value[activeIndex.value] : flatResults.value[0]
+    if (target) selectResult(target, target.category)
+  } else if (e.key === 'Escape') {
+    showResults.value = false
+    activeIndex.value = -1
+  }
 }
 
 const handleBlur = () => {
-  // Delay to allow click events to fire first
   setTimeout(() => {
     if (showResults.value) {
       showResults.value = false
+      activeIndex.value = -1
     }
-  }, 300)
+  }, 200)
 }
 
 const selectResult = (item, category, event) => {
@@ -105,6 +148,7 @@ const selectResult = (item, category, event) => {
   emit('select', { type: category, data: item })
   searchQuery.value = ''
   searchResults.value = []
+  activeIndex.value = -1
   showResults.value = false
 }
 
@@ -137,7 +181,7 @@ const getItemMeta = (item, category) => {
   if (category === 'service') return `${item.protocol}://${item.ip_address}:${item.port}`
   if (category === 'cpu') return `${item.cores}核 · ${item.clockSpeed}GHz`
   if (category === 'ram') return `${item.capacity}GB · ${item.type}`
-  if (category === 'disk') return `${item.capacity}GB · ${item.interface}`
+  if (category === 'disk') return `${store.formatCapacity(item.capacity)} · ${item.interface}`
   if (category === 'os_instance') return `${item.type} · ${item.ipAddress || '无IP'}`
   return ''
 }
@@ -198,11 +242,12 @@ if (typeof window !== 'undefined') {
   align-items: center;
   padding: 10px 16px;
   cursor: pointer;
-  transition: background 0.2s;
+  transition: background 0.15s;
 }
 
-.result-item:hover {
-  background: #f5f7fa;
+.result-item:hover,
+.result-item.is-active {
+  background: var(--primary-bg, #f0f9ff);
 }
 
 .result-icon {

@@ -1,5 +1,5 @@
 from flask import Blueprint, request, jsonify
-from models import db, TypeConfig
+from models import db, TypeConfig, log_audit
 
 type_configs_bp = Blueprint('type_configs', __name__)
 
@@ -12,7 +12,7 @@ def get_type_configs():
 
 @type_configs_bp.route('/type-configs', methods=['POST'])
 def create_type_config():
-    data = request.get_json()
+    data = request.get_json() or {}
     category = data.get('category')
     name = data.get('name')
 
@@ -27,6 +27,8 @@ def create_type_config():
         color=data.get('color', '#409EFF')
     )
     db.session.add(config)
+    db.session.flush()
+    log_audit('type_config', config.id, 'create', f'新增配置({category}): {name}')
     db.session.commit()
     return jsonify(config.to_dict()), 201
 
@@ -34,7 +36,7 @@ def create_type_config():
 @type_configs_bp.route('/type-configs/<int:id>', methods=['PUT'])
 def update_type_config(id):
     config = TypeConfig.query.get_or_404(id)
-    data = request.get_json()
+    data = request.get_json() or {}
     name = data.get('name')
 
     # 检查改名后是否与其他配置重名
@@ -45,6 +47,7 @@ def update_type_config(id):
 
     config.name = name or config.name
     config.color = data.get('color', config.color)
+    log_audit('type_config', config.id, 'update', f'更新配置({config.category}): {config.name}')
     db.session.commit()
     return jsonify(config.to_dict())
 
@@ -52,6 +55,8 @@ def update_type_config(id):
 @type_configs_bp.route('/type-configs/<int:id>', methods=['DELETE'])
 def delete_type_config(id):
     config = TypeConfig.query.get_or_404(id)
+    summary = f'删除配置({config.category}): {config.name}'
     db.session.delete(config)
+    log_audit('type_config', id, 'delete', summary)
     db.session.commit()
     return '', 204

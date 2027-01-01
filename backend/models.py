@@ -1,7 +1,19 @@
 from flask_sqlalchemy import SQLAlchemy
-from datetime import datetime
+from datetime import datetime, timezone
 
 db = SQLAlchemy()
+
+
+def log_audit(entity_type, entity_id, action, summary=''):
+    """Append an AuditLog record to the current session (caller commits)."""
+    entry = AuditLog(
+        entity_type=entity_type,
+        entity_id=entity_id,
+        action=action,
+        summary=(summary or '')[:500],
+    )
+    db.session.add(entry)
+    return entry
 
 
 class Computer(db.Model):
@@ -13,11 +25,14 @@ class Computer(db.Model):
     location = db.Column(db.String(100))
     remarks = db.Column(db.Text)
     status = db.Column(db.String(20), default='online')
+    ipmi_url = db.Column(db.String(200))
+    power_watts = db.Column(db.Float)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
     cpus = db.relationship('CPU', backref='computer', lazy=True)
     rams = db.relationship('RAM', backref='computer', lazy=True)
     disks = db.relationship('Disk', backref='computer', lazy=True)
+    pcie_devices = db.relationship('PcieDevice', backref='computer', lazy=True)
     os_instances = db.relationship('OsInstance', backref='computer', lazy=True, cascade='all, delete-orphan')
 
     def to_dict(self, include_details=False):
@@ -28,19 +43,23 @@ class Computer(db.Model):
             'location': self.location,
             'remarks': self.remarks,
             'status': self.status,
+            'ipmi_url': self.ipmi_url,
+            'power_watts': self.power_watts,
             'created_at': self.created_at.isoformat() if self.created_at else None
         }
         if include_details:
             data['cpus'] = [cpu.to_dict() for cpu in self.cpus]
             data['rams'] = [ram.to_dict() for ram in self.rams]
             data['disks'] = [disk.to_dict() for disk in self.disks]
+            data['pcie_devices'] = [p.to_dict() for p in self.pcie_devices]
             data['os_instances'] = [os.to_dict(include_details=True) for os in self.os_instances]
             data['cpuIds'] = [cpu.id for cpu in self.cpus]
             data['ramIds'] = [ram.id for ram in self.rams]
             data['diskIds'] = [disk.id for disk in self.disks]
+            data['pcieDeviceIds'] = [p.id for p in self.pcie_devices]
             data['osInstanceIds'] = [os.id for os in self.os_instances]
-            data['total_ram'] = sum(r.capacity_gb for r in self.rams)
-            data['total_disk'] = sum(d.capacity_gb for d in self.disks)
+            data['total_ram'] = sum((r.capacity_gb or 0) for r in self.rams)
+            data['total_disk'] = sum((d.capacity_gb or 0) for d in self.disks)
             data['vm_count'] = len(self.os_instances)
         return data
 
@@ -53,6 +72,11 @@ class CPU(db.Model):
     model = db.Column(db.String(100))
     cores = db.Column(db.Integer)
     clock_speed = db.Column(db.Float)
+    serial_number = db.Column(db.String(100))
+    price = db.Column(db.Float)
+    warranty_until = db.Column(db.String(20))
+    vendor = db.Column(db.String(100))
+    power_watts = db.Column(db.Float)
     purchase_date = db.Column(db.String(20))
     remarks = db.Column(db.Text)
 
@@ -63,6 +87,11 @@ class CPU(db.Model):
             'model': self.model,
             'cores': self.cores,
             'clock_speed': self.clock_speed,
+            'serial_number': self.serial_number,
+            'price': self.price,
+            'warranty_until': self.warranty_until,
+            'vendor': self.vendor,
+            'power_watts': self.power_watts,
             'purchase_date': self.purchase_date,
             'remarks': self.remarks
         }
@@ -78,6 +107,11 @@ class RAM(db.Model):
     capacity_gb = db.Column(db.Integer)
     ram_type = db.Column(db.String(20))
     slots_occupied = db.Column(db.String(20))
+    serial_number = db.Column(db.String(100))
+    price = db.Column(db.Float)
+    warranty_until = db.Column(db.String(20))
+    vendor = db.Column(db.String(100))
+    power_watts = db.Column(db.Float)
     purchase_date = db.Column(db.String(20))
     remarks = db.Column(db.Text)
 
@@ -90,6 +124,11 @@ class RAM(db.Model):
             'capacity_gb': self.capacity_gb,
             'ram_type': self.ram_type,
             'slots_occupied': self.slots_occupied,
+            'serial_number': self.serial_number,
+            'price': self.price,
+            'warranty_until': self.warranty_until,
+            'vendor': self.vendor,
+            'power_watts': self.power_watts,
             'purchase_date': self.purchase_date,
             'remarks': self.remarks
         }
@@ -109,6 +148,11 @@ class Disk(db.Model):
     purpose = db.Column(db.String(50))
     slot_info = db.Column(db.String(20))
     is_boot_disk = db.Column(db.Boolean, default=False)
+    serial_number = db.Column(db.String(100))
+    price = db.Column(db.Float)
+    warranty_until = db.Column(db.String(20))
+    vendor = db.Column(db.String(100))
+    power_watts = db.Column(db.Float)
     purchase_date = db.Column(db.String(20))
     remarks = db.Column(db.Text)
 
@@ -125,6 +169,44 @@ class Disk(db.Model):
             'purpose': self.purpose,
             'slot_info': self.slot_info,
             'is_boot_disk': self.is_boot_disk,
+            'serial_number': self.serial_number,
+            'price': self.price,
+            'warranty_until': self.warranty_until,
+            'vendor': self.vendor,
+            'power_watts': self.power_watts,
+            'purchase_date': self.purchase_date,
+            'remarks': self.remarks
+        }
+
+
+class PcieDevice(db.Model):
+    __tablename__ = 'pcie_devices'
+
+    id = db.Column(db.Integer, primary_key=True)
+    computer_id = db.Column(db.Integer, db.ForeignKey('computers.id'), nullable=True)
+    name = db.Column(db.String(100), nullable=False)
+    device_type = db.Column(db.String(50))
+    model = db.Column(db.String(100))
+    serial_number = db.Column(db.String(100))
+    price = db.Column(db.Float)
+    warranty_until = db.Column(db.String(20))
+    vendor = db.Column(db.String(100))
+    power_watts = db.Column(db.Float)
+    purchase_date = db.Column(db.String(20))
+    remarks = db.Column(db.Text)
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'computer_id': self.computer_id,
+            'name': self.name,
+            'device_type': self.device_type,
+            'model': self.model,
+            'serial_number': self.serial_number,
+            'price': self.price,
+            'warranty_until': self.warranty_until,
+            'vendor': self.vendor,
+            'power_watts': self.power_watts,
             'purchase_date': self.purchase_date,
             'remarks': self.remarks
         }
@@ -201,6 +283,9 @@ class IpGroup(db.Model):
     subnet = db.Column(db.String(20))
     start_ip = db.Column(db.String(20))
     end_ip = db.Column(db.String(20))
+    vlan_id = db.Column(db.String(20))
+    gateway = db.Column(db.String(50))
+    dns = db.Column(db.String(100))
 
     def to_dict(self):
         return {
@@ -208,7 +293,10 @@ class IpGroup(db.Model):
             'name': self.name,
             'subnet': self.subnet,
             'startIp': self.start_ip,
-            'endIp': self.end_ip
+            'endIp': self.end_ip,
+            'vlanId': self.vlan_id,
+            'gateway': self.gateway,
+            'dns': self.dns
         }
 
 
@@ -227,3 +315,31 @@ class TypeConfig(db.Model):
             'name': self.name,
             'color': self.color
         }
+
+
+class AuditLog(db.Model):
+    __tablename__ = 'audit_logs'
+
+    id = db.Column(db.Integer, primary_key=True)
+    entity_type = db.Column(db.String(50), nullable=False)
+    entity_id = db.Column(db.Integer, nullable=True)
+    action = db.Column(db.String(30), nullable=False)
+    summary = db.Column(db.String(500))
+    created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'entity_type': self.entity_type,
+            'entity_id': self.entity_id,
+            'action': self.action,
+            'summary': self.summary,
+            'created_at': (self.created_at.isoformat() + 'Z') if self.created_at else None
+        }
+
+
+class AppMeta(db.Model):
+    __tablename__ = 'app_meta'
+
+    key = db.Column(db.String(64), primary_key=True)
+    value = db.Column(db.Text)

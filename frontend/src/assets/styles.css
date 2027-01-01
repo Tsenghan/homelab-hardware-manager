@@ -1,10 +1,10 @@
 /* ==================== CSS Variables ==================== */
 :root {
-  /* Primary - Modern Indigo */
+  /* Primary - Unified Ocean Blue */
   --primary-color: #036ea0;
-  --primary-light: #6366f1;
-  --primary-lighter: #a5b4fc;
-  --primary-bg: #eef2ff;
+  --primary-light: #0284c7;
+  --primary-lighter: #7dd3fc;
+  --primary-bg: #f0f9ff;
 
   /* Neutral Colors */
   --bg-base: #f8fafc;
@@ -754,7 +754,7 @@ a:hover {
 }
 
 .el-input__wrapper.is-focus {
-  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.1) !important;
+  box-shadow: 0 0 0 3px rgba(3, 110, 160, 0.12) !important;
 }
 
 .el-select .el-input__wrapper {
@@ -802,8 +802,8 @@ a:hover {
 }
 
 .el-dialog__footer .el-button--primary:hover {
-  background: #66b1ff !important;
-  border-color: #66b1ff !important;
+  background: var(--primary-light) !important;
+  border-color: var(--primary-light) !important;
 }
 
 /* ==================== Dialog Form 美化 ==================== */
@@ -1032,8 +1032,8 @@ a:hover {
 }
 
 .el-message-box__btns .el-button--primary:hover {
-  background: #66b1ff !important;
-  border-color: #66b1ff !important;
+  background: var(--primary-light) !important;
+  border-color: var(--primary-light) !important;
 }
 
 .el-message-box__btns .el-button--danger {
@@ -1044,4 +1044,162 @@ a:hover {
 .el-message-box__btns .el-button--danger:hover {
   background: #f78989 !important;
   border-color: #f78989 !important;
+}
+
+/* ==================== Dark Mode ==================== */
+[data-theme="dark"] {
+  --primary-color: #38bdf8;
+  --primary-light: #7dd3fc;
+  --primary-lighter: #0369a1;
+  --primary-bg: rgba(56, 189, 248, 0.14);
+
+  --bg-base: #0f172a;
+  --bg-white: #1e293b;
+  --bg-gray-50: #162032;
+  --bg-gray-100: #243247;
+  --bg-gray-200: #334155;
+  --bg-gray-300: #475569;
+
+  --text-primary: #f1f5f9;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --text-placeholder: #64748b;
+
+  --border-color: #334155;
+  --border-light: #243247;
+  --border-focus: var(--primary-color);
+
+  --success-color: #34d399;
+  --success-bg: rgba(16, 185, 129, 0.14);
+  --success-border: rgba(52, 211, 153, 0.35);
+  --warning-color: #fbbf24;
+  --warning-bg: rgba(245, 158, 11, 0.14);
+  --warning-border: rgba(251, 191, 36, 0.35);
+  --danger-color: #f87171;
+  --danger-bg: rgba(239, 68, 68, 0.14);
+  --danger-border: rgba(248, 113, 113, 0.35);
+  --info-color: #38bdf8;
+  --info-bg: rgba(56, 189, 248, 0.14);
+  --info-border: rgba(56, 189, 248, 0.35);
+
+  --shadow-xs: 0 1px 2px 0 rgba(0, 0, 0, 0.35);
+  --shadow-sm: 0 1px 3px 0 rgba(0, 0, 0, 0.45), 0 1px 2px -1px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.5), 0 2px 4px -2px rgba(0, 0, 0, 0.35);
+  --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.55), 0 4px 6px -4px rgba(0, 0, 0, 0.4);
+  --shadow-xl: 0 20px 25px -5px rgba(0, 0, 0, 0.65), 0 8px 10px -6px rgba(0, 0, 0, 0.45);
+
+  /* Element Plus dark tokens */
+  --el-bg-color: var(--bg-white);
+  --el-bg-color-overlay: #1e293b;
+  --el-bg-color-page: var(--bg-base);
+  --el-text-color-primary: var(--text-primary);
+  --el-text-color-regular: var(--text-secondary);
+  --el-text-color-secondary: var(--text-muted);
+  --el-text-color-placeholder: var(--text-placeholder);
+  --el-border-color: var(--border-color);
+  --el-border-color-light: var(--border-light);
+  --el-border-color-lighter: #243247;
+  --el-fill-color: var(--bg-gray-100);
+  --el-fill-color-light: var(--bg-gray-50);
+  --el-fill-color-lighter: #162032;
+  --el-fill-color-blank: var(--bg-white);
+  --el-mask-color: rgba(2, 6, 23, 0.72);
+  --el-color-primary: var(--primary-color);
+  --el-color-primary-light-3: var(--primary-lighter);
+  --el-color-primary-light-5: var(--primary-bg);
+  --el-color-primary-light-7: var(--primary-bg);
+  --el-color-primary-light-8: var(--primary-bg);
+  --el-color-primary-light-9: var(--primary-bg);
+
+  color-scheme: dark;
+}
+
+[data-theme="dark"] body,
+[data-theme="dark"] .main-content {
+  background-color: var(--bg-base);
+  color: var(--text-primary);
+}
+
+[data-theme="dark"] .nav-menu .el-menu-item {
+  color: var(--text-secondary);
+}
+
+[data-theme="dark"] .nav-menu .el-menu-item:hover {
+  background: var(--bg-gray-100) !important;
+  color: var(--text-primary);
+}
+
+[data-theme="dark"] .el-dialog,
+[data-theme="dark"] .el-drawer,
+[data-theme="dark"] .el-message-box,
+[data-theme="dark"] .el-popper.is-light,
+[data-theme="dark"] .search-results {
+  background: var(--bg-white) !important;
+  color: var(--text-primary);
+  border-color: var(--border-color) !important;
+}
+
+[data-theme="dark"] .el-dialog__header,
+[data-theme="dark"] .el-dialog__footer,
+[data-theme="dark"] .detail-drawer .el-drawer__header {
+  background: var(--bg-gray-50);
+  border-color: var(--border-color);
+}
+
+[data-theme="dark"] .el-dialog__title,
+[data-theme="dark"] .el-message-box__title,
+[data-theme="dark"] .result-name {
+  color: var(--text-primary) !important;
+}
+
+[data-theme="dark"] .el-dialog .el-form-item__label,
+[data-theme="dark"] .el-message-box__message,
+[data-theme="dark"] .value.mono {
+  color: var(--text-secondary) !important;
+}
+
+[data-theme="dark"] .value.mono {
+  background: var(--bg-gray-100) !important;
+}
+
+[data-theme="dark"] .el-input__wrapper,
+[data-theme="dark"] .el-textarea__inner {
+  background-color: var(--bg-gray-50) !important;
+  color: var(--text-primary) !important;
+}
+
+[data-theme="dark"] .el-input__inner {
+  color: var(--text-primary) !important;
+}
+
+[data-theme="dark"] .el-table {
+  --el-table-bg-color: var(--bg-white);
+  --el-table-tr-bg-color: var(--bg-white);
+  --el-table-row-hover-bg-color: var(--bg-gray-100);
+  --el-table-border-color: var(--border-light);
+  --el-table-header-bg-color: var(--bg-gray-50);
+  --el-table-text-color: var(--text-primary);
+  background: var(--bg-white);
+}
+
+[data-theme="dark"] .el-card {
+  background: var(--bg-white);
+  border-color: var(--border-color);
+  color: var(--text-primary);
+}
+
+[data-theme="dark"] .el-button--primary {
+  color: #082f49 !important;
+}
+
+[data-theme="dark"] .el-button--default {
+  background: var(--bg-gray-50);
+  border-color: var(--border-color);
+  color: var(--text-primary);
+}
+
+[data-theme="dark"] .el-button--default:hover {
+  background: var(--bg-gray-100);
+  border-color: var(--primary-color);
+  color: var(--primary-color);
 }

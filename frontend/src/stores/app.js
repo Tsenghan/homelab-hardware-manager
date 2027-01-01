@@ -3,19 +3,241 @@ import * as api from '../api'
 
 const STORE_KEY = 'appStore'
 
+const DEFAULT_PORTS = {
+  http: 80,
+  https: 443,
+  ssh: 22,
+  sftp: 22,
+  ftp: 21,
+  rdp: 3389,
+  vnc: 5900,
+  smb: 445,
+  nfs: 2049,
+  mysql: 3306,
+  postgres: 5432,
+  postgresql: 5432,
+  redis: 6379,
+  mqtt: 1883,
+  dns: 53,
+  tcp: 80,
+  udp: 53
+}
+
+function ipToInt(ip) {
+  if (!ip || typeof ip !== 'string') return null
+  const parts = ip.trim().split('.')
+  if (parts.length !== 4) return null
+  let num = 0
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) return null
+    const n = Number(part)
+    if (!Number.isInteger(n) || n < 0 || n > 255) return null
+    num = (num << 8) + n
+  }
+  return num >>> 0
+}
+
+function intToIp(num) {
+  return [
+    (num >>> 24) & 255,
+    (num >>> 16) & 255,
+    (num >>> 8) & 255,
+    num & 255
+  ].join('.')
+}
+
+function triggerBlobDownload(blob, filename) {
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
+function mapCpu(c) {
+  return {
+    id: c.id,
+    computerId: c.computer_id,
+    model: c.model,
+    cores: c.cores,
+    clockSpeed: c.clock_speed,
+    purchaseDate: c.purchase_date,
+    serialNumber: c.serial_number ?? c.serialNumber ?? null,
+    price: c.price ?? null,
+    warrantyUntil: c.warranty_until ?? c.warrantyUntil ?? null,
+    vendor: c.vendor ?? null,
+    powerWatts: c.power_watts ?? c.powerWatts ?? null,
+    remarks: c.remarks
+  }
+}
+
+function mapRam(r) {
+  return {
+    id: r.id,
+    computerId: r.computer_id,
+    brand: r.brand,
+    model: r.model,
+    capacity: r.capacity_gb,
+    type: r.ram_type,
+    purchaseDate: r.purchase_date,
+    serialNumber: r.serial_number ?? r.serialNumber ?? null,
+    price: r.price ?? null,
+    warrantyUntil: r.warranty_until ?? r.warrantyUntil ?? null,
+    vendor: r.vendor ?? null,
+    powerWatts: r.power_watts ?? r.powerWatts ?? null,
+    remarks: r.remarks
+  }
+}
+
+function mapDisk(d) {
+  return {
+    id: d.id,
+    computerId: d.computer_id,
+    brand: d.brand,
+    model: d.model,
+    capacity: d.capacity_gb,
+    interface: d.interface,
+    fileSystem: d.file_system,
+    mountMethod: d.mount_method,
+    purpose: d.purpose,
+    isBootDisk: d.is_boot_disk,
+    purchaseDate: d.purchase_date,
+    serialNumber: d.serial_number ?? d.serialNumber ?? null,
+    price: d.price ?? null,
+    warrantyUntil: d.warranty_until ?? d.warrantyUntil ?? null,
+    vendor: d.vendor ?? null,
+    powerWatts: d.power_watts ?? d.powerWatts ?? null,
+    remarks: d.remarks
+  }
+}
+
+function mapPcieDevice(p) {
+  return {
+    id: p.id,
+    computerId: p.computer_id,
+    name: p.name,
+    deviceType: p.device_type ?? p.deviceType ?? '',
+    model: p.model,
+    serialNumber: p.serial_number ?? p.serialNumber ?? null,
+    price: p.price ?? null,
+    warrantyUntil: p.warranty_until ?? p.warrantyUntil ?? null,
+    vendor: p.vendor ?? null,
+    powerWatts: p.power_watts ?? p.powerWatts ?? null,
+    purchaseDate: p.purchase_date ?? p.purchaseDate ?? null,
+    remarks: p.remarks
+  }
+}
+
+function mapComputer(c) {
+  return {
+    ...c,
+    ipmiUrl: c.ipmi_url ?? c.ipmiUrl ?? null,
+    powerWatts: c.power_watts ?? c.powerWatts ?? null,
+    pcieDeviceIds: c.pcieDeviceIds || (c.pcie_devices || []).map(p => p.id)
+  }
+}
+
+function mapIpGroup(g) {
+  return {
+    id: g.id,
+    name: g.name,
+    subnet: g.subnet,
+    startIp: g.startIp ?? g.start_ip,
+    endIp: g.endIp ?? g.end_ip,
+    vlanId: g.vlanId ?? g.vlan_id ?? null,
+    gateway: g.gateway ?? null,
+    dns: g.dns ?? null
+  }
+}
+
+export function formatCapacity(gb) {
+  const value = Number(gb)
+  if (!Number.isFinite(value) || value <= 0) return '0 GB'
+  if (value >= 1000) {
+    const tb = value / 1000
+    const formatted = tb % 1 === 0 ? tb.toFixed(0) : tb.toFixed(2).replace(/\.?0+$/, '')
+    return `${formatted} TB`
+  }
+  return `${value % 1 === 0 ? value.toFixed(0) : value.toFixed(1)} GB`
+}
+
+export async function copyToClipboard(text) {
+  const value = String(text ?? '')
+  if (navigator.clipboard && window.isSecureContext) {
+    await navigator.clipboard.writeText(value)
+    return true
+  }
+  const textarea = document.createElement('textarea')
+  textarea.value = value
+  textarea.setAttribute('readonly', '')
+  textarea.style.position = 'fixed'
+  textarea.style.left = '-9999px'
+  textarea.style.top = '0'
+  document.body.appendChild(textarea)
+  textarea.focus()
+  textarea.select()
+  let copied = false
+  try {
+    copied = document.execCommand('copy')
+  } finally {
+    document.body.removeChild(textarea)
+  }
+  if (!copied) {
+    throw new Error('复制失败')
+  }
+  return true
+}
+
+export function getDefaultPortForProtocol(protocol) {
+  if (!protocol) return 80
+  return DEFAULT_PORTS[String(protocol).toLowerCase()] || 80
+}
+
+export function getSmartServiceAction(svc) {
+  if (!svc) return { mode: 'copy', label: '复制地址', value: '' }
+  const protocol = String(svc.protocol || 'http').toLowerCase()
+  const ip = svc.ip_address || ''
+  const port = svc.port
+
+  if (protocol === 'http' || protocol === 'https') {
+    const url = port ? `${protocol}://${ip}:${port}` : `${protocol}://${ip}`
+    return { mode: 'open', label: '访问', value: url }
+  }
+  if (protocol === 'ssh') {
+    const cmd = `ssh root@${ip} -p ${port || 22}`
+    return { mode: 'copy', label: '复制SSH', value: cmd }
+  }
+  const addr = port ? `${ip}:${port}` : ip
+  return { mode: 'copy', label: '复制地址', value: addr }
+}
+
 export function createAppStore() {
   const state = reactive({
     // Data stores
     computers: [],
-    allHardware: { cpus: [], rams: [], disks: [] },
+    allHardware: { cpus: [], rams: [], disks: [], pcieDevices: [] },
     allOsInstances: [],
     services: [],
     typeConfigs: [],
     ipGroups: [],
+    auditLogs: [],
+    serviceStatuses: {},
+
+    // Auth state
+    authEnabled: false,
+    authenticated: true,
+    authChecked: false,
 
     // UI state
     loading: false,
-    error: null
+    error: null,
+    dbConnected: true
+  })
+
+  api.setUnauthorizedHandler(() => {
+    state.authEnabled = true
+    state.authenticated = false
   })
 
   // ==================== Computed ====================
@@ -31,12 +253,33 @@ export function createAppStore() {
     state.allHardware.disks.reduce((sum, d) => sum + (d.capacity ?? 0), 0)
   )
 
+  const totalCost = computed(() => {
+    const sumPrice = (list) => list.reduce((sum, item) => sum + (Number(item.price) || 0), 0)
+    return (
+      sumPrice(state.allHardware.cpus) +
+      sumPrice(state.allHardware.rams) +
+      sumPrice(state.allHardware.disks) +
+      sumPrice(state.allHardware.pcieDevices)
+    )
+  })
+
+  const totalPowerWatts = computed(() => {
+    const sumWatts = (list) => list.reduce((sum, item) => sum + (Number(item.powerWatts) || 0), 0)
+    return (
+      sumWatts(state.computers) +
+      sumWatts(state.allHardware.cpus) +
+      sumWatts(state.allHardware.rams) +
+      sumWatts(state.allHardware.disks) +
+      sumWatts(state.allHardware.pcieDevices)
+    )
+  })
+
   const totalVms = computed(() =>
-    state.allOsInstances.filter(os => os.parent_os_id !== null).length
+    state.allOsInstances.filter(os => os.parentOsId !== null && os.parentOsId !== undefined).length
   )
 
   const recentVms = computed(() =>
-    state.allOsInstances.filter(os => os.parent_os_id !== null).slice(0, 8)
+    state.allOsInstances.filter(os => os.parentOsId !== null && os.parentOsId !== undefined).slice(0, 8)
   )
 
   const osTypeConfigs = computed(() =>
@@ -51,108 +294,182 @@ export function createAppStore() {
     state.typeConfigs.filter(t => t.category === 'service_type')
   )
 
+  const ipUtilization = computed(() => {
+    const usedIps = new Set()
+    state.allOsInstances.forEach(os => {
+      if (os.ipAddress) usedIps.add(os.ipAddress.trim())
+    })
+    state.services.forEach(s => {
+      if (s.ip_address) usedIps.add(s.ip_address.trim())
+    })
+
+    let total = 0
+    let usedInGroups = 0
+    const groups = state.ipGroups.map(g => {
+      const start = ipToInt(g.startIp)
+      const end = ipToInt(g.endIp)
+      const count = start !== null && end !== null && end >= start ? end - start + 1 : 0
+      let groupUsed = 0
+      if (count > 0) {
+        usedIps.forEach(ip => {
+          const val = ipToInt(ip)
+          if (val !== null && val >= start && val <= end) groupUsed += 1
+        })
+      }
+      total += count
+      usedInGroups += groupUsed
+      return {
+        id: g.id,
+        name: g.name,
+        used: groupUsed,
+        total: count,
+        percent: count > 0 ? Math.round((groupUsed / count) * 100) : 0
+      }
+    })
+
+    const used = total > 0 ? usedInGroups : usedIps.size
+    return {
+      used,
+      total,
+      percent: total > 0 ? Math.round((used / total) * 100) : 0,
+      groups
+    }
+  })
+
+  // ==================== Auth ====================
+  async function checkAuth() {
+    try {
+      const res = await api.getAuthStatus()
+      state.authEnabled = Boolean(res?.enabled)
+      state.authenticated = Boolean(res?.authenticated)
+    } catch {
+      // Fallback gracefully if backend does not implement auth endpoint
+      state.authEnabled = false
+      state.authenticated = true
+    } finally {
+      state.authChecked = true
+    }
+  }
+
+  async function login(password) {
+    const res = await api.loginApi(password)
+    state.authenticated = true
+    await loadData()
+    return res
+  }
+
+  async function logout() {
+    try {
+      await api.logoutApi()
+    } finally {
+      if (state.authEnabled) {
+        state.authenticated = false
+      }
+    }
+  }
+
   // ==================== Data Loading ====================
   async function loadData() {
     state.loading = true
     state.error = null
     try {
-      const [compRes, cpuRes, ramRes, diskRes, ipGroupRes, typeConfigRes] = await Promise.all([
+      const healthPromise = api.checkHealth()
+        .then(res => {
+          state.dbConnected = res?.status === 'ok' && res?.db === 'connected'
+        })
+        .catch(() => {
+          state.dbConnected = false
+        })
+
+      const pciePromise = api.getAllPcieDevices().catch(() => [])
+
+      const [compRes, cpuRes, ramRes, diskRes, pcieRes, ipGroupRes, typeConfigRes] = await Promise.all([
         api.getComputers(),
         api.getAllCpus(),
         api.getAllRams(),
         api.getAllDisks(),
+        pciePromise,
         api.getIpGroups(),
-        api.getTypeConfigs()
+        api.getTypeConfigs(),
+        healthPromise
       ])
 
-      state.computers = compRes
-      state.ipGroups = ipGroupRes.map(g => ({
-        id: g.id,
-        name: g.name,
-        subnet: g.subnet,
-        startIp: g.startIp,
-        endIp: g.endIp
-      }))
-      state.typeConfigs = typeConfigRes
+      state.computers = (compRes || []).map(mapComputer)
+      state.ipGroups = (ipGroupRes || []).map(mapIpGroup)
+      state.typeConfigs = typeConfigRes || []
 
-      // Map backend field names to frontend field names
-      state.allHardware.cpus = cpuRes.map(c => ({
-        id: c.id,
-        computerId: c.computer_id,
-        model: c.model,
-        cores: c.cores,
-        clockSpeed: c.clock_speed,
-        purchaseDate: c.purchase_date,
-        remarks: c.remarks
-      }))
+      state.allHardware.cpus = (cpuRes || []).map(mapCpu)
+      state.allHardware.rams = (ramRes || []).map(mapRam)
+      state.allHardware.disks = (diskRes || []).map(mapDisk)
+      state.allHardware.pcieDevices = (pcieRes || []).map(mapPcieDevice)
 
-      state.allHardware.rams = ramRes.map(r => ({
-        id: r.id,
-        computerId: r.computer_id,
-        brand: r.brand,
-        model: r.model,
-        capacity: r.capacity_gb,
-        type: r.ram_type,
-        purchaseDate: r.purchase_date,
-        remarks: r.remarks
-      }))
-
-      state.allHardware.disks = diskRes.map(d => ({
-        id: d.id,
-        computerId: d.computer_id,
-        brand: d.brand,
-        model: d.model,
-        capacity: d.capacity_gb,
-        interface: d.interface,
-        fileSystem: d.file_system,
-        mountMethod: d.mount_method,
-        purpose: d.purpose,
-        isBootDisk: d.is_boot_disk,
-        purchaseDate: d.purchase_date,
-        remarks: d.remarks
-      }))
-
-      // Build os instances from computers
+      // Build OS instances and extract nested services from computers
       const osList = []
+      const svcList = []
+      let hasNestedServices = true
+
       state.computers.forEach(c => {
         if (c.os_instances) {
-          osList.push(...c.os_instances.map(os => ({
-            id: os.id,
-            computerId: c.id,
-            computerName: c.name,
-            name: os.name,
-            type: os.os_type,
-            ipAddress: os.ip_address,
-            macAddress: os.mac_address,
-            port: os.port,
-            parentOsId: os.parent_os_id,
-            notes: os.notes,
-            childVmIds: (os.children || []).map(child => child.id)
-          })))
+          c.os_instances.forEach(os => {
+            osList.push({
+              id: os.id,
+              computerId: c.id,
+              computerName: c.name,
+              name: os.name,
+              type: os.os_type,
+              ipAddress: os.ip_address,
+              macAddress: os.mac_address,
+              port: os.port,
+              pciePassthrough: os.pcie_passthrough,
+              parentOsId: os.parent_os_id,
+              notes: os.notes,
+              childVmIds: (os.children || []).map(child => child.id)
+            })
+            if (Array.isArray(os.services)) {
+              os.services.forEach(s => {
+                svcList.push({ ...s, osInstanceId: s.os_instance_id ?? os.id })
+              })
+            } else {
+              hasNestedServices = false
+            }
+          })
         }
       })
       state.allOsInstances = osList
 
-      // Load services for all os instances in parallel
-      const svcResults = await Promise.allSettled(
-        osList.map(os => api.getServices(os.id).then(sres => ({ osId: os.id, services: sres })))
-      )
-      const svcList = []
-      svcResults.forEach(result => {
-        if (result.status === 'fulfilled') {
-          svcList.push(...result.value.services.map(s => ({ ...s, osInstanceId: result.value.osId })))
-        } else {
-          console.error('Failed to load services:', result.reason)
-        }
-      })
-      state.services = svcList
-
+      // Fallback to single GET /api/services if nested services were missing
+      if (hasNestedServices) {
+        state.services = svcList
+      } else {
+        const allServices = await api.getAllServices()
+        state.services = (allServices || []).map(s => ({
+          ...s,
+          osInstanceId: s.os_instance_id ?? s.osInstanceId
+        }))
+      }
     } catch (e) {
       state.error = e.message
+      if (e?.response?.status !== 401) {
+        state.dbConnected = false
+      }
       console.error('Failed to load data:', e)
     } finally {
       state.loading = false
     }
+  }
+
+  // ==================== Audit & Service Probe ====================
+  async function loadAuditLogs(limit = 100) {
+    const res = await api.getAuditLogs(limit)
+    state.auditLogs = Array.isArray(res) ? res : (res?.logs || [])
+    return state.auditLogs
+  }
+
+  async function checkServices(ids = null) {
+    const res = await api.checkServicesApi(ids)
+    const results = res?.results || {}
+    state.serviceStatuses = { ...state.serviceStatuses, ...results }
+    return results
   }
 
   // ==================== Helper Methods ====================
@@ -166,6 +483,10 @@ export function createAppStore() {
 
   function getComputerDisks(cid) {
     return state.allHardware.disks.filter(d => d.computerId === cid)
+  }
+
+  function getComputerPcieDevices(cid) {
+    return state.allHardware.pcieDevices.filter(p => p.computerId === cid)
   }
 
   function getComputerOsInstances(cid) {
@@ -188,15 +509,56 @@ export function createAppStore() {
     return state.services.filter(s => s.osInstanceId === osId)
   }
 
+  function isIpOccupied(ip, excludeType = null, excludeId = null) {
+    const target = ip?.trim()
+    if (!target) return null
+    const matchingOs = state.allOsInstances.find(os =>
+      os.ipAddress?.trim() === target &&
+      !(excludeType === 'os_instance' && os.id === excludeId)
+    )
+    if (matchingOs) return matchingOs.name
+    const matchingService = state.services.find(s =>
+      s.ip_address?.trim() === target &&
+      !(excludeType === 'service' && s.id === excludeId)
+    )
+    if (matchingService) return matchingService.name
+    return null
+  }
+
+  function suggestNextFreeIp(groupId = null) {
+    const group = groupId != null
+      ? state.ipGroups.find(g => g.id === groupId)
+      : state.ipGroups[0]
+    if (!group) return null
+    const start = ipToInt(group.startIp)
+    const end = ipToInt(group.endIp)
+    if (start === null || end === null || end < start) return null
+
+    const usedIps = new Set()
+    state.allOsInstances.forEach(os => {
+      if (os.ipAddress) usedIps.add(os.ipAddress.trim())
+    })
+    state.services.forEach(s => {
+      if (s.ip_address) usedIps.add(s.ip_address.trim())
+    })
+
+    const maxScan = Math.min(end, start + 4095)
+    for (let current = start; current <= maxScan; current += 1) {
+      const candidate = intToIp(current)
+      if (!usedIps.has(candidate)) return candidate
+    }
+    return null
+  }
+
   function getProtocolColor(p) {
     const config = state.typeConfigs.find(t => t.category === 'protocol' && t.name === p)
     if (config) return `linear-gradient(135deg, ${config.color}, ${config.color})`
     return ({
       https: 'linear-gradient(135deg, #67C23A, #5da934)',
-      http: 'linear-gradient(135deg, #409EFF, #337ecc)',
+      http: 'linear-gradient(135deg, #036ea0, #0284c7)',
       ssh: 'linear-gradient(135deg, #909399, #7a7a7a)',
       tcp: 'linear-gradient(135deg, #E6A23C, #d4922e)'
-    }[p] || 'linear-gradient(135deg, #409EFF, #337ecc)')
+    }[p] || 'linear-gradient(135deg, #036ea0, #0284c7)')
   }
 
   function getVmTagType(type) {
@@ -209,100 +571,84 @@ export function createAppStore() {
   }
 
   // ==================== Computer CRUD ====================
-  async function saveComputer(form, editingId = null) {
-    if (editingId) {
-      // Update existing computer
-      await api.updateComputer(editingId, {
-        name: form.name,
-        location: form.location,
-        remarks: form.remarks
-      })
+  async function syncHardwareAssignment(list, oldIds, newIds, computerId, updater) {
+    for (const id of oldIds.filter(id => !newIds.includes(id))) {
+      await updater(id, { computer_id: null })
+      const item = list.find(x => x.id === id)
+      if (item) item.computerId = null
+    }
+    for (const id of newIds.filter(id => !oldIds.includes(id))) {
+      await updater(id, { computer_id: computerId })
+      const item = list.find(x => x.id === id)
+      if (item) item.computerId = computerId
+    }
+  }
 
-      // Reassign hardware
+  async function saveComputer(form, editingId = null) {
+    const basePayload = {
+      name: form.name,
+      location: form.location,
+      remarks: form.remarks,
+      ipmi_url: form.ipmiUrl ?? form.ipmi_url ?? null,
+      power_watts: form.powerWatts ?? form.power_watts ?? null
+    }
+    if (form.status !== undefined) {
+      basePayload.status = form.status
+    }
+
+    if (editingId) {
+      await api.updateComputer(editingId, basePayload)
+
       const oldComputer = state.computers.find(c => c.id === editingId)
       if (oldComputer) {
-        const oldCpuIds = oldComputer.cpuIds || []
-        const newCpuIds = form.cpuIds || []
-
-        for (const id of oldCpuIds.filter(id => !newCpuIds.includes(id))) {
-          await api.updateCpu(id, { computer_id: null })
-          const cpu = state.allHardware.cpus.find(c => c.id === id)
-          if (cpu) cpu.computerId = null
-        }
-        for (const id of newCpuIds.filter(id => !oldCpuIds.includes(id))) {
-          await api.updateCpu(id, { computer_id: editingId })
-          const cpu = state.allHardware.cpus.find(c => c.id === id)
-          if (cpu) cpu.computerId = editingId
-        }
-
-        const oldRamIds = oldComputer.ramIds || []
-        const newRamIds = form.ramIds || []
-        for (const id of oldRamIds.filter(id => !newRamIds.includes(id))) {
-          await api.updateRam(id, { computer_id: null })
-          const ram = state.allHardware.rams.find(r => r.id === id)
-          if (ram) ram.computerId = null
-        }
-        for (const id of newRamIds.filter(id => !oldRamIds.includes(id))) {
-          await api.updateRam(id, { computer_id: editingId })
-          const ram = state.allHardware.rams.find(r => r.id === id)
-          if (ram) ram.computerId = editingId
-        }
-
-        const oldDiskIds = oldComputer.diskIds || []
-        const newDiskIds = form.diskIds || []
-        for (const id of oldDiskIds.filter(id => !newDiskIds.includes(id))) {
-          await api.updateDisk(id, { computer_id: null })
-          const disk = state.allHardware.disks.find(d => d.id === id)
-          if (disk) disk.computerId = null
-        }
-        for (const id of newDiskIds.filter(id => !oldDiskIds.includes(id))) {
-          await api.updateDisk(id, { computer_id: editingId })
-          const disk = state.allHardware.disks.find(d => d.id === id)
-          if (disk) disk.computerId = editingId
+        await syncHardwareAssignment(state.allHardware.cpus, oldComputer.cpuIds || [], form.cpuIds || [], editingId, api.updateCpu)
+        await syncHardwareAssignment(state.allHardware.rams, oldComputer.ramIds || [], form.ramIds || [], editingId, api.updateRam)
+        await syncHardwareAssignment(state.allHardware.disks, oldComputer.diskIds || [], form.diskIds || [], editingId, api.updateDisk)
+        if (form.pcieDeviceIds !== undefined) {
+          await syncHardwareAssignment(
+            state.allHardware.pcieDevices,
+            oldComputer.pcieDeviceIds || [],
+            form.pcieDeviceIds || [],
+            editingId,
+            api.updatePcieDevice
+          )
         }
       }
 
-      // Reload computer data
-      const fullRes = await api.getComputer(editingId)
+      const fullRes = mapComputer(await api.getComputer(editingId))
       const idx = state.computers.findIndex(c => c.id === editingId)
       if (idx >= 0) state.computers[idx] = fullRes
-
     } else {
-      // Create new computer
-      const res = await api.createComputer({
-        name: form.name,
-        location: form.location,
-        remarks: form.remarks
-      })
+      const res = await api.createComputer(basePayload)
       const newId = res.id
 
-      // Assign hardware
-      for (const id of (form.cpuIds || [])) {
-        await api.updateCpu(id, { computer_id: newId })
-        const cpu = state.allHardware.cpus.find(c => c.id === id)
-        if (cpu) cpu.computerId = newId
-      }
-      for (const id of (form.ramIds || [])) {
-        await api.updateRam(id, { computer_id: newId })
-        const ram = state.allHardware.rams.find(r => r.id === id)
-        if (ram) ram.computerId = newId
-      }
-      for (const id of (form.diskIds || [])) {
-        await api.updateDisk(id, { computer_id: newId })
-        const disk = state.allHardware.disks.find(d => d.id === id)
-        if (disk) disk.computerId = newId
+      await syncHardwareAssignment(state.allHardware.cpus, [], form.cpuIds || [], newId, api.updateCpu)
+      await syncHardwareAssignment(state.allHardware.rams, [], form.ramIds || [], newId, api.updateRam)
+      await syncHardwareAssignment(state.allHardware.disks, [], form.diskIds || [], newId, api.updateDisk)
+      if (form.pcieDeviceIds !== undefined) {
+        await syncHardwareAssignment(state.allHardware.pcieDevices, [], form.pcieDeviceIds || [], newId, api.updatePcieDevice)
       }
 
-      // Fetch full computer data
-      const fullRes = await api.getComputer(newId)
+      const fullRes = mapComputer(await api.getComputer(newId))
       state.computers.push(fullRes)
 
-      // Update os instances list
       if (fullRes.os_instances) {
         fullRes.os_instances.forEach(os => {
           const exists = state.allOsInstances.find(o => o.id === os.id)
           if (!exists) {
-            state.allOsInstances.push({ ...os, computerId: newId, computerName: fullRes.name })
+            state.allOsInstances.push({
+              id: os.id,
+              computerId: newId,
+              computerName: fullRes.name,
+              name: os.name,
+              type: os.os_type,
+              ipAddress: os.ip_address,
+              macAddress: os.mac_address,
+              port: os.port,
+              pciePassthrough: os.pcie_passthrough,
+              parentOsId: os.parent_os_id,
+              notes: os.notes
+            })
           }
         })
       }
@@ -311,108 +657,44 @@ export function createAppStore() {
 
   async function deleteComputerById(id) {
     await api.deleteComputer(id)
+    const deletedOsIds = new Set(
+      state.allOsInstances.filter(os => os.computerId === id).map(os => os.id)
+    )
     state.computers = state.computers.filter(c => c.id !== id)
     state.allHardware.cpus.forEach(c => { if (c.computerId === id) c.computerId = null })
     state.allHardware.rams.forEach(r => { if (r.computerId === id) r.computerId = null })
     state.allHardware.disks.forEach(d => { if (d.computerId === id) d.computerId = null })
+    state.allHardware.pcieDevices.forEach(p => { if (p.computerId === id) p.computerId = null })
     state.allOsInstances = state.allOsInstances.filter(os => os.computerId !== id)
+    state.services = state.services.filter(s => !deletedOsIds.has(s.osInstanceId))
   }
 
   // ==================== Hardware CRUD ====================
-  async function saveHardware(type, form) {
-    let payload
-    if (type === 'cpu') {
-      payload = {
-        model: form.model,
-        cores: form.cores,
-        clock_speed: form.clockSpeed,
-        purchase_date: form.purchaseDate,
-        remarks: form.remarks,
-        computer_id: null
-      }
-      const res = await api.createCpu(payload)
-      state.allHardware.cpus.push({
-        id: res.id,
-        computerId: null,
-        model: res.model,
-        cores: res.cores,
-        clockSpeed: res.clock_speed,
-        purchaseDate: res.purchase_date,
-        remarks: res.remarks
-      })
-    } else if (type === 'ram') {
-      payload = {
-        brand: form.brand,
-        model: form.model,
-        capacity_gb: form.capacity,
-        ram_type: form.type,
-        purchase_date: form.purchaseDate,
-        remarks: form.remarks,
-        computer_id: null
-      }
-      const res = await api.createRam(payload)
-      state.allHardware.rams.push({
-        id: res.id,
-        computerId: null,
-        brand: res.brand,
-        model: res.model,
-        capacity: res.capacity_gb,
-        type: res.ram_type,
-        purchaseDate: res.purchase_date,
-        remarks: res.remarks
-      })
-    } else {
-      payload = {
-        brand: form.brand,
-        model: form.model,
-        capacity_gb: form.capacity,
-        interface: form.interface,
-        file_system: form.fileSystem,
-        mount_method: form.mountMethod,
-        purpose: form.purpose,
-        is_boot_disk: form.isBootDisk,
-        purchase_date: form.purchaseDate,
-        computer_id: null
-      }
-      const res = await api.createDisk(payload)
-      state.allHardware.disks.push({
-        id: res.id,
-        computerId: null,
-        brand: res.brand,
-        model: res.model,
-        capacity: res.capacity_gb,
-        interface: res.interface,
-        fileSystem: res.file_system,
-        mountMethod: res.mount_method,
-        purpose: res.purpose,
-        isBootDisk: res.is_boot_disk,
-        purchaseDate: res.purchase_date
-      })
+  function extractAssetFields(form) {
+    return {
+      serial_number: form.serialNumber ?? form.serial_number ?? null,
+      price: form.price ?? null,
+      warranty_until: form.warrantyUntil ?? form.warranty_until ?? null,
+      vendor: form.vendor ?? null,
+      power_watts: form.powerWatts ?? form.power_watts ?? null
     }
   }
 
-  // ==================== Hardware Update ====================
-  async function updateHardware(type, id, form) {
+  async function saveHardware(type, form) {
+    const assetFields = extractAssetFields(form)
+    const computerId = form.computer_id ?? form.computerId ?? null
     if (type === 'cpu') {
       const payload = {
         model: form.model,
         cores: form.cores,
         clock_speed: form.clockSpeed,
         purchase_date: form.purchaseDate,
-        remarks: form.remarks
+        remarks: form.remarks,
+        computer_id: computerId,
+        ...assetFields
       }
-      await api.updateCpu(id, payload)
-      const idx = state.allHardware.cpus.findIndex(c => c.id === id)
-      if (idx >= 0) {
-        state.allHardware.cpus[idx] = {
-          ...state.allHardware.cpus[idx],
-          model: form.model,
-          cores: form.cores,
-          clockSpeed: form.clockSpeed,
-          purchaseDate: form.purchaseDate,
-          remarks: form.remarks
-        }
-      }
+      const res = await api.createCpu(payload)
+      state.allHardware.cpus.push(mapCpu(res))
     } else if (type === 'ram') {
       const payload = {
         brand: form.brand,
@@ -420,21 +702,12 @@ export function createAppStore() {
         capacity_gb: form.capacity,
         ram_type: form.type,
         purchase_date: form.purchaseDate,
-        remarks: form.remarks
+        remarks: form.remarks,
+        computer_id: computerId,
+        ...assetFields
       }
-      await api.updateRam(id, payload)
-      const idx = state.allHardware.rams.findIndex(r => r.id === id)
-      if (idx >= 0) {
-        state.allHardware.rams[idx] = {
-          ...state.allHardware.rams[idx],
-          brand: form.brand,
-          model: form.model,
-          capacity: form.capacity,
-          type: form.type,
-          purchaseDate: form.purchaseDate,
-          remarks: form.remarks
-        }
-      }
+      const res = await api.createRam(payload)
+      state.allHardware.rams.push(mapRam(res))
     } else {
       const payload = {
         brand: form.brand,
@@ -446,24 +719,85 @@ export function createAppStore() {
         purpose: form.purpose,
         is_boot_disk: form.isBootDisk,
         purchase_date: form.purchaseDate,
-        remarks: form.remarks
+        remarks: form.remarks,
+        computer_id: computerId,
+        ...assetFields
       }
-      await api.updateDisk(id, payload)
+      const res = await api.createDisk(payload)
+      state.allHardware.disks.push(mapDisk(res))
+    }
+  }
+
+  async function updateHardware(type, id, form) {
+    const assetFields = extractAssetFields(form)
+    const hasComputerId = form.computer_id !== undefined || form.computerId !== undefined
+    const nextComputerId = form.computer_id !== undefined ? form.computer_id : form.computerId
+
+    const refreshComputers = async (oldCid, newCid) => {
+      const targets = new Set([oldCid, newCid].filter(Boolean))
+      for (const cid of targets) {
+        const fullRes = mapComputer(await api.getComputer(cid))
+        const cIdx = state.computers.findIndex(c => c.id === cid)
+        if (cIdx >= 0) state.computers[cIdx] = fullRes
+      }
+    }
+
+    if (type === 'cpu') {
+      const oldCid = state.allHardware.cpus.find(c => c.id === id)?.computerId ?? null
+      const payload = {
+        model: form.model,
+        cores: form.cores,
+        clock_speed: form.clockSpeed,
+        purchase_date: form.purchaseDate,
+        remarks: form.remarks,
+        ...assetFields
+      }
+      if (hasComputerId) payload.computer_id = nextComputerId ?? null
+      const res = await api.updateCpu(id, payload)
+      const idx = state.allHardware.cpus.findIndex(c => c.id === id)
+      if (idx >= 0) state.allHardware.cpus[idx] = mapCpu(res)
+      if (hasComputerId && oldCid !== (nextComputerId ?? null)) {
+        await refreshComputers(oldCid, nextComputerId ?? null)
+      }
+    } else if (type === 'ram') {
+      const oldCid = state.allHardware.rams.find(r => r.id === id)?.computerId ?? null
+      const payload = {
+        brand: form.brand,
+        model: form.model,
+        capacity_gb: form.capacity,
+        ram_type: form.type,
+        purchase_date: form.purchaseDate,
+        remarks: form.remarks,
+        ...assetFields
+      }
+      if (hasComputerId) payload.computer_id = nextComputerId ?? null
+      const res = await api.updateRam(id, payload)
+      const idx = state.allHardware.rams.findIndex(r => r.id === id)
+      if (idx >= 0) state.allHardware.rams[idx] = mapRam(res)
+      if (hasComputerId && oldCid !== (nextComputerId ?? null)) {
+        await refreshComputers(oldCid, nextComputerId ?? null)
+      }
+    } else {
+      const oldCid = state.allHardware.disks.find(d => d.id === id)?.computerId ?? null
+      const payload = {
+        brand: form.brand,
+        model: form.model,
+        capacity_gb: form.capacity,
+        interface: form.interface,
+        file_system: form.fileSystem,
+        mount_method: form.mountMethod,
+        purpose: form.purpose,
+        is_boot_disk: form.isBootDisk,
+        purchase_date: form.purchaseDate,
+        remarks: form.remarks,
+        ...assetFields
+      }
+      if (hasComputerId) payload.computer_id = nextComputerId ?? null
+      const res = await api.updateDisk(id, payload)
       const idx = state.allHardware.disks.findIndex(d => d.id === id)
-      if (idx >= 0) {
-        state.allHardware.disks[idx] = {
-          ...state.allHardware.disks[idx],
-          brand: form.brand,
-          model: form.model,
-          capacity: form.capacity,
-          interface: form.interface,
-          fileSystem: form.fileSystem,
-          mountMethod: form.mountMethod,
-          purpose: form.purpose,
-          isBootDisk: form.isBootDisk,
-          purchaseDate: form.purchaseDate,
-          remarks: form.remarks
-        }
+      if (idx >= 0) state.allHardware.disks[idx] = mapDisk(res)
+      if (hasComputerId && oldCid !== (nextComputerId ?? null)) {
+        await refreshComputers(oldCid, nextComputerId ?? null)
       }
     }
   }
@@ -481,6 +815,67 @@ export function createAppStore() {
     }
   }
 
+  // ==================== PCIe Device CRUD ====================
+  async function savePcieDevice(form) {
+    const payload = {
+      name: form.name,
+      device_type: form.deviceType ?? form.device_type ?? '',
+      model: form.model,
+      purchase_date: form.purchaseDate ?? form.purchase_date ?? null,
+      remarks: form.remarks,
+      computer_id: form.computer_id ?? form.computerId ?? null,
+      ...extractAssetFields(form)
+    }
+    const res = await api.createPcieDevice(payload)
+    const mapped = mapPcieDevice(res)
+    state.allHardware.pcieDevices.push(mapped)
+    if (mapped.computerId) {
+      const fullRes = mapComputer(await api.getComputer(mapped.computerId))
+      const cIdx = state.computers.findIndex(c => c.id === mapped.computerId)
+      if (cIdx >= 0) state.computers[cIdx] = fullRes
+    }
+    return mapped
+  }
+
+  async function updatePcieDevice(id, form) {
+    const oldCid = state.allHardware.pcieDevices.find(p => p.id === id)?.computerId ?? null
+    const hasComputerId = form.computer_id !== undefined || form.computerId !== undefined
+    const nextComputerId = form.computer_id !== undefined ? form.computer_id : form.computerId
+    const payload = {
+      name: form.name,
+      device_type: form.deviceType ?? form.device_type ?? '',
+      model: form.model,
+      purchase_date: form.purchaseDate ?? form.purchase_date ?? null,
+      remarks: form.remarks,
+      ...extractAssetFields(form)
+    }
+    if (hasComputerId) payload.computer_id = nextComputerId ?? null
+    const res = await api.updatePcieDevice(id, payload)
+    const mapped = mapPcieDevice(res)
+    const idx = state.allHardware.pcieDevices.findIndex(p => p.id === id)
+    if (idx >= 0) state.allHardware.pcieDevices[idx] = mapped
+    if (hasComputerId && oldCid !== (nextComputerId ?? null)) {
+      const targets = new Set([oldCid, nextComputerId ?? null].filter(Boolean))
+      for (const cid of targets) {
+        const fullRes = mapComputer(await api.getComputer(cid))
+        const cIdx = state.computers.findIndex(c => c.id === cid)
+        if (cIdx >= 0) state.computers[cIdx] = fullRes
+      }
+    }
+    return mapped
+  }
+
+  async function deletePcieDevice(id) {
+    const oldCid = state.allHardware.pcieDevices.find(p => p.id === id)?.computerId ?? null
+    await api.deletePcieDevice(id)
+    state.allHardware.pcieDevices = state.allHardware.pcieDevices.filter(p => p.id !== id)
+    if (oldCid) {
+      const fullRes = mapComputer(await api.getComputer(oldCid))
+      const cIdx = state.computers.findIndex(c => c.id === oldCid)
+      if (cIdx >= 0) state.computers[cIdx] = fullRes
+    }
+  }
+
   // ==================== OS Instance CRUD ====================
   async function saveOsInstance(computerId, form) {
     const res = await api.createOsInstance(computerId, {
@@ -488,8 +883,9 @@ export function createAppStore() {
       os_type: form.os_type,
       parent_os_id: form.parent_os_id || null,
       ip_address: form.ip_address,
-      port: form.port,
+      port: form.port ?? null,
       mac_address: form.mac_address,
+      pcie_passthrough: form.pcie_passthrough ?? null,
       notes: form.notes
     })
 
@@ -503,24 +899,28 @@ export function createAppStore() {
       ipAddress: res.ip_address,
       macAddress: res.mac_address,
       port: res.port,
+      pciePassthrough: res.pcie_passthrough,
       parentOsId: res.parent_os_id,
       notes: res.notes
     }
     state.allOsInstances.push(newOs)
 
-    // Reload computer to get updated os_instances
-    const fullRes = await api.getComputer(computerId)
+    const fullRes = mapComputer(await api.getComputer(computerId))
     const idx = state.computers.findIndex(c => c.id === computerId)
     if (idx >= 0) state.computers[idx] = fullRes
+    return newOs
   }
 
   async function updateOsInstanceById(id, form) {
+    const existing = state.allOsInstances.find(os => os.id === id)
     const res = await api.updateOsInstance(id, {
       name: form.name,
       os_type: form.os_type,
       parent_os_id: form.parent_os_id || null,
       ip_address: form.ip_address,
+      port: form.port ?? null,
       mac_address: form.mac_address,
+      pcie_passthrough: form.pcie_passthrough ?? null,
       notes: form.notes
     })
     const idx = state.allOsInstances.findIndex(os => os.id === id)
@@ -531,23 +931,33 @@ export function createAppStore() {
         type: res.os_type,
         ipAddress: res.ip_address,
         macAddress: res.mac_address,
+        port: res.port,
+        pciePassthrough: res.pcie_passthrough,
         parentOsId: res.parent_os_id,
         notes: res.notes
       }
     }
+    const computerId = existing?.computerId
+    if (computerId) {
+      const fullRes = mapComputer(await api.getComputer(computerId))
+      const cIdx = state.computers.findIndex(c => c.id === computerId)
+      if (cIdx >= 0) state.computers[cIdx] = fullRes
+    }
   }
 
   async function deleteOsInstanceById(id) {
-    // Find the os instance to get computerId before deleting
     const os = state.allOsInstances.find(o => o.id === id)
     const computerId = os?.computerId
 
     await api.deleteOsInstance(id)
     state.allOsInstances = state.allOsInstances.filter(o => o.id !== id)
+    state.allOsInstances.forEach(o => {
+      if (o.parentOsId === id) o.parentOsId = null
+    })
+    state.services = state.services.filter(s => s.osInstanceId !== id)
 
-    // Reload the computer to update its os_instances
     if (computerId) {
-      const fullRes = await api.getComputer(computerId)
+      const fullRes = mapComputer(await api.getComputer(computerId))
       const idx = state.computers.findIndex(c => c.id === computerId)
       if (idx >= 0) state.computers[idx] = fullRes
     }
@@ -568,6 +978,11 @@ export function createAppStore() {
   async function deleteServiceById(id) {
     await api.deleteService(id)
     state.services = state.services.filter(s => s.id !== id)
+    if (state.serviceStatuses[id]) {
+      const next = { ...state.serviceStatuses }
+      delete next[id]
+      state.serviceStatuses = next
+    }
   }
 
   // ==================== IP Group CRUD ====================
@@ -576,16 +991,19 @@ export function createAppStore() {
       name: form.name,
       subnet: form.subnet,
       startIp: form.startIp,
-      endIp: form.endIp
+      endIp: form.endIp,
+      vlanId: form.vlanId ?? form.vlan_id ?? null,
+      gateway: form.gateway ?? null,
+      dns: form.dns ?? null
     }
 
     if (editingId) {
-      await api.updateIpGroup(editingId, payload)
+      const res = await api.updateIpGroup(editingId, payload)
       const idx = state.ipGroups.findIndex(g => g.id === editingId)
-      if (idx >= 0) Object.assign(state.ipGroups[idx], payload)
+      if (idx >= 0) state.ipGroups[idx] = mapIpGroup(res || { id: editingId, ...payload })
     } else {
       const res = await api.createIpGroup(payload)
-      state.ipGroups.push({ id: res.id, ...payload })
+      state.ipGroups.push(mapIpGroup(res || { ...payload }))
     }
   }
 
@@ -596,283 +1014,70 @@ export function createAppStore() {
 
   // ==================== Type Config CRUD ====================
   async function addTypeConfig(category, name, color) {
-    // 检查是否已存在同名配置
     if (state.typeConfigs.some(t => t.category === category && t.name === name)) {
       throw new Error('该配置项已存在')
     }
-    const res = await api.createTypeConfig({ category, name, color: color || '#409EFF' })
-    state.typeConfigs.push(res)
-    return res
+    try {
+      const res = await api.createTypeConfig({ category, name, color: color || '#036ea0' })
+      state.typeConfigs.push(res)
+      return res
+    } catch (e) {
+      throw new Error(e.response?.data?.error || e.message)
+    }
   }
 
   async function updateTypeConfigById(id, data) {
-    // 检查是否与其他配置重名
-    if (data.name && state.typeConfigs.some(t => t.id !== id && t.category === data.category && t.name === data.name)) {
+    const existing = state.typeConfigs.find(t => t.id === id)
+    const category = data.category || existing?.category
+    if (data.name && state.typeConfigs.some(t => t.id !== id && t.category === category && t.name === data.name)) {
       throw new Error('该配置项已存在')
     }
-    await api.updateTypeConfig(id, data)
-    const idx = state.typeConfigs.findIndex(t => t.id === id)
-    if (idx >= 0) Object.assign(state.typeConfigs[idx], data)
+    try {
+      await api.updateTypeConfig(id, data)
+      const idx = state.typeConfigs.findIndex(t => t.id === id)
+      if (idx >= 0) Object.assign(state.typeConfigs[idx], data)
+    } catch (e) {
+      throw new Error(e.response?.data?.error || e.message)
+    }
   }
 
   async function deleteTypeConfigById(id) {
-    await api.deleteTypeConfig(id)
-    state.typeConfigs = state.typeConfigs.filter(t => t.id !== id)
-  }
-
-  // ==================== Export ====================
-  function exportData() {
-    const data = {
-      version: 1,
-      exportDate: new Date().toISOString(),
-      typeConfigs: state.typeConfigs,
-      ipGroups: state.ipGroups,
-      computers: state.computers.map(c => ({
-        id: c.id,
-        name: c.name,
-        location: c.location,
-        remarks: c.remarks,
-        cpuIds: c.cpuIds || [],
-        ramIds: c.ramIds || [],
-        diskIds: c.diskIds || []
-      })),
-      hardware: state.allHardware,
-      osInstances: state.allOsInstances.map(os => {
-        const computer = state.computers.find(c => c.id === os.computerId)
-        return {
-          id: os.id,
-          computerId: os.computerId,
-          computerName: computer?.name || '',
-          name: os.name,
-          type: os.type,
-          ipAddress: os.ipAddress,
-          macAddress: os.macAddress,
-          port: os.port,
-          parentOsId: os.parentOsId,
-          notes: os.notes
-        }
-      }),
-      services: state.services.map(s => {
-        const osInstance = state.allOsInstances.find(o => o.id === s.osInstanceId)
-        return {
-          id: s.id,
-          osInstanceId: s.osInstanceId,
-          osInstanceName: osInstance?.name || '',
-          name: s.name,
-          type: s.type,
-          protocol: s.protocol,
-          ip_address: s.ip_address,
-          port: s.port,
-          description: s.description
-        }
-      })
+    try {
+      await api.deleteTypeConfig(id)
+      state.typeConfigs = state.typeConfigs.filter(t => t.id !== id)
+    } catch (e) {
+      throw new Error(e.response?.data?.error || e.message)
     }
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `homelab-data-${new Date().toISOString().slice(0,10)}.json`
-    a.click()
-    URL.revokeObjectURL(url)
   }
 
-  async function importData(file) {
-    return new Promise((resolve, reject) => {
+  // ==================== Export / Import ====================
+  async function exportData() {
+    const data = await api.exportDataApi()
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+    triggerBlobDownload(blob, `homelab-data-${new Date().toISOString().slice(0, 10)}.json`)
+  }
+
+  async function exportMarkdown() {
+    const blob = await api.exportMarkdownApi()
+    triggerBlobDownload(blob, 'homelab_inventory.md')
+  }
+
+  async function exportCsv() {
+    const blob = await api.exportCsvApi()
+    triggerBlobDownload(blob, 'homelab_inventory.csv')
+  }
+
+  async function importData(file, mode = 'replace') {
+    const text = await new Promise((resolve, reject) => {
       const reader = new FileReader()
-      reader.onload = async (e) => {
-        try {
-          const data = JSON.parse(e.target.result)
-          console.log('Importing data:', data)
-
-          // Import type configs
-          if (data.typeConfigs && Array.isArray(data.typeConfigs)) {
-            for (const tc of data.typeConfigs) {
-              const exists = state.typeConfigs.find(t => t.category === tc.category && t.name === tc.name)
-              if (!exists) {
-                await api.createTypeConfig({ category: tc.category, name: tc.name, color: tc.color })
-              }
-            }
-          }
-
-          // Import IP groups
-          if (data.ipGroups && Array.isArray(data.ipGroups)) {
-            for (const g of data.ipGroups) {
-              const exists = state.ipGroups.find(t => t.name === g.name && t.subnet === g.subnet)
-              if (!exists) {
-                await api.createIpGroup({ name: g.name, subnet: g.subnet, startIp: g.startIp, endIp: g.endIp })
-              }
-            }
-          }
-
-          // Import computers first
-          if (data.computers && Array.isArray(data.computers)) {
-            for (const c of data.computers) {
-              const exists = state.computers.find(t => t.name === c.name)
-              if (!exists) {
-                await api.createComputer({ name: c.name, location: c.location, remarks: c.remarks })
-              }
-            }
-          }
-
-          // Reload to get updated computer list with IDs
-          await loadData()
-
-          // Import hardware (CPU, RAM, Disk)
-          if (data.hardware) {
-            // Import CPUs
-            if (data.hardware.cpus && Array.isArray(data.hardware.cpus)) {
-              for (const cpu of data.hardware.cpus) {
-                // Find computer by name if cpu has a computerId
-                let computerId = null
-                if (cpu.computerId && data.computers) {
-                  const oldComputer = data.computers.find(c => c.id === cpu.computerId)
-                  if (oldComputer) {
-                    const newComputer = state.computers.find(c => c.name === oldComputer.name)
-                    computerId = newComputer?.id
-                  }
-                }
-                const exists = state.allHardware.cpus.find(h => h.model === cpu.model && h.computerId === computerId)
-                if (!exists) {
-                  await api.createCpu({
-                    model: cpu.model,
-                    cores: cpu.cores,
-                    clockSpeed: cpu.clockSpeed,
-                    purchaseDate: cpu.purchaseDate,
-                    computer_id: computerId || null,
-                    remarks: cpu.remarks
-                  })
-                }
-              }
-            }
-
-            // Import RAMs
-            if (data.hardware.rams && Array.isArray(data.hardware.rams)) {
-              for (const ram of data.hardware.rams) {
-                let computerId = null
-                if (ram.computerId && data.computers) {
-                  const oldComputer = data.computers.find(c => c.id === ram.computerId)
-                  if (oldComputer) {
-                    const newComputer = state.computers.find(c => c.name === oldComputer.name)
-                    computerId = newComputer?.id
-                  }
-                }
-                const exists = state.allHardware.rams.find(h => h.model === ram.model && h.capacity === ram.capacity)
-                if (!exists) {
-                  await api.createRam({
-                    brand: ram.brand,
-                    model: ram.model,
-                    capacity_gb: ram.capacity,
-                    ram_type: ram.type,
-                    purchase_date: ram.purchaseDate,
-                    computer_id: computerId || null,
-                    remarks: ram.remarks
-                  })
-                }
-              }
-            }
-
-            // Import Disks
-            if (data.hardware.disks && Array.isArray(data.hardware.disks)) {
-              for (const disk of data.hardware.disks) {
-                let computerId = null
-                if (disk.computerId && data.computers) {
-                  const oldComputer = data.computers.find(c => c.id === disk.computerId)
-                  if (oldComputer) {
-                    const newComputer = state.computers.find(c => c.name === oldComputer.name)
-                    computerId = newComputer?.id
-                  }
-                }
-                const exists = state.allHardware.disks.find(h => h.model === disk.model && h.capacity === disk.capacity)
-                if (!exists) {
-                  await api.createDisk({
-                    brand: disk.brand,
-                    model: disk.model,
-                    capacity_gb: disk.capacity,
-                    interface: disk.interface,
-                    file_system: disk.fileSystem,
-                    mount_method: disk.mountMethod,
-                    purpose: disk.purpose,
-                    is_boot_disk: disk.isBootDisk,
-                    purchase_date: disk.purchaseDate,
-                    computer_id: computerId || null,
-                    remarks: disk.remarks
-                  })
-                }
-              }
-            }
-          }
-
-          // Reload to get updated hardware
-          await loadData()
-
-          // Import OS instances
-          if (data.osInstances && Array.isArray(data.osInstances)) {
-            for (const os of data.osInstances) {
-              // Check if already exists by name
-              const exists = state.allOsInstances.find(o => o.name === os.name)
-              if (!exists) {
-                // Find the computer by name
-                console.log('Looking for computer:', os.computerName, 'in', state.computers.map(c => c.name))
-                const computer = state.computers.find(c => c.name === os.computerName)
-                if (computer) {
-                  await api.createOsInstance(computer.id, {
-                    name: os.name,
-                    os_type: os.type,
-                    parent_os_id: os.parentOsId,
-                    ip_address: os.ipAddress,
-                    mac_address: os.macAddress,
-                    port: os.port,
-                    pcie_passthrough: os.pciePassthrough,
-                    notes: os.notes
-                  })
-                } else {
-                  console.warn('Computer not found for OS:', os.computerName)
-                }
-              }
-            }
-          }
-
-          // Reload to get updated OS instances
-          await loadData()
-
-          // Import services
-          if (data.services && Array.isArray(data.services)) {
-            for (const svc of data.services) {
-              // Find OS instance by name first, then by old ID
-              let osInstance = state.allOsInstances.find(o => o.name === svc.osInstanceName)
-              if (!osInstance && svc.osInstanceId) {
-                // Try to find by old ID if name didn't match
-                osInstance = state.allOsInstances.find(o => o.id === svc.osInstanceId)
-              }
-              if (osInstance) {
-                const exists = state.services.find(s => s.name === svc.name && s.osInstanceId === osInstance.id)
-                if (!exists) {
-                  await api.createService(osInstance.id, {
-                    name: svc.name,
-                    type: svc.type,
-                    protocol: svc.protocol,
-                    ip_address: svc.ip_address,
-                    port: svc.port,
-                    description: svc.description
-                  })
-                }
-              } else {
-                console.warn('OS Instance not found for service:', svc.name, svc.osInstanceName)
-              }
-            }
-          }
-
-          // Final reload
-          await loadData()
-          resolve()
-        } catch (err) {
-          console.error('Import error:', err)
-          reject(err)
-        }
-      }
+      reader.onload = (e) => resolve(e.target.result)
       reader.onerror = () => reject(new Error('Failed to read file'))
       reader.readAsText(file)
     })
+    const payload = JSON.parse(text)
+    const res = await api.importDataApi(payload, mode)
+    await loadData()
+    return res
   }
 
   const store = {
@@ -883,19 +1088,30 @@ export function createAppStore() {
     totalCpuCores,
     totalRam,
     totalDisk,
+    totalCost,
+    totalPowerWatts,
     totalVms,
     recentVms,
     osTypeConfigs,
     protocolConfigs,
     serviceTypeConfigs,
+    ipUtilization,
 
-    // Data Loading
+    // Auth
+    checkAuth,
+    login,
+    logout,
+
+    // Data Loading & Ops
     loadData,
+    loadAuditLogs,
+    checkServices,
 
     // Helper Methods
     getComputerCpus,
     getComputerRams,
     getComputerDisks,
+    getComputerPcieDevices,
     getComputerOsInstances,
     getHostOsInstances,
     getOsInstanceById,
@@ -903,6 +1119,12 @@ export function createAppStore() {
     getOsServices,
     getProtocolColor,
     getVmTagType,
+    formatCapacity,
+    copyToClipboard,
+    isIpOccupied,
+    suggestNextFreeIp,
+    getSmartServiceAction,
+    getDefaultPortForProtocol,
 
     // CRUD Operations
     saveComputer,
@@ -910,6 +1132,9 @@ export function createAppStore() {
     saveHardware,
     updateHardware,
     deleteHardware,
+    savePcieDevice,
+    updatePcieDevice,
+    deletePcieDevice,
     saveOsInstance,
     updateOsInstance: updateOsInstanceById,
     deleteOsInstance: deleteOsInstanceById,
@@ -921,8 +1146,10 @@ export function createAppStore() {
     updateTypeConfig: updateTypeConfigById,
     deleteTypeConfig: deleteTypeConfigById,
 
-    // Export
+    // Export / Import
     exportData,
+    exportMarkdown,
+    exportCsv,
     importData
   }
 
