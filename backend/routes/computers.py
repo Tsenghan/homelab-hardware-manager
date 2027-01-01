@@ -1,5 +1,5 @@
 from flask import Blueprint, request, jsonify
-from models import db, Computer, CPU, RAM, Disk, PcieDevice, OsInstance, log_audit
+from models import db, Computer, CPU, RAM, Disk, PcieDevice, OsInstance, log_audit, validate_parent_os
 
 computers_bp = Blueprint('computers', __name__)
 
@@ -261,8 +261,10 @@ def get_all_pcie_devices():
 
 @computers_bp.route('/pcie-devices', methods=['POST'])
 def create_pcie_device():
-    data = request.get_json() or {}
-    name = (data.get('name') or '').strip()
+    data = request.get_json(silent=True)
+    if data is None or not isinstance(data, dict):
+        return jsonify({'error': 'Invalid JSON payload'}), 400
+    name = (data.get('name') or '').strip() if isinstance(data.get('name'), str) else ''
     if not name:
         return jsonify({'error': 'name is required'}), 400
     device = PcieDevice(
@@ -341,9 +343,14 @@ def get_computer(id):
 
 @computers_bp.route('/computers', methods=['POST'])
 def create_computer():
-    data = request.get_json() or {}
+    data = request.get_json(silent=True)
+    if data is None or not isinstance(data, dict):
+        return jsonify({'error': 'Invalid JSON payload'}), 400
+    name = (data.get('name') or '').strip() if isinstance(data.get('name'), str) else ''
+    if not name:
+        return jsonify({'error': 'name is required'}), 400
     computer = Computer(
-        name=data.get('name'),
+        name=name,
         ip=data.get('ip'),
         location=data.get('location'),
         remarks=data.get('remarks'),
@@ -394,6 +401,12 @@ def delete_computer(id):
         disk.computer_id = None
     for pcie in computer.pcie_devices:
         pcie.computer_id = None
+    # Clear any external parent_os_id references pointing to OS instances on this host
+    os_ids = [o.id for o in computer.os_instances]
+    if os_ids:
+        OsInstance.query.filter(OsInstance.parent_os_id.in_(os_ids)).update(
+            {'parent_os_id': None}, synchronize_session=False
+        )
     # OS 实例及其 services 会被 cascade='all, delete-orphan' 自动删除
     db.session.delete(computer)
     log_audit('computer', id, 'delete', summary)
@@ -512,11 +525,20 @@ def get_os_instances(computer_id):
 @computers_bp.route('/computers/<int:computer_id>/os-instances', methods=['POST'])
 def create_os_instance(computer_id):
     Computer.query.get_or_404(computer_id)
-    data = request.get_json() or {}
+    data = request.get_json(silent=True)
+    if data is None or not isinstance(data, dict):
+        return jsonify({'error': 'Invalid JSON payload'}), 400
+    name = (data.get('name') or '').strip() if isinstance(data.get('name'), str) else ''
+    if not name:
+        return jsonify({'error': 'name is required'}), 400
+    parent_os_id = _pick(data, 'parent_os_id', 'parentOsId')
+    err = validate_parent_os(parent_os_id, computer_id)
+    if err:
+        return jsonify({'error': err}), 400
     instance = OsInstance(
         computer_id=computer_id,
-        parent_os_id=_pick(data, 'parent_os_id', 'parentOsId'),
-        name=data.get('name'),
+        parent_os_id=parent_os_id,
+        name=name,
         os_type=_pick(data, 'os_type', 'osType'),
         ip_address=_pick(data, 'ip_address', 'ipAddress'),
         mac_address=_pick(data, 'mac_address', 'macAddress'),

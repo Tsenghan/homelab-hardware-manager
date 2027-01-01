@@ -183,7 +183,7 @@
         <el-form-item label="IP地址" prop="ip_address">
           <div class="ip-input-row">
             <el-input v-model="form.ip_address" placeholder="如 192.168.1.50" style="flex: 1" />
-            <el-popover placement="bottom-end" :width="240" trigger="click">
+            <el-popover v-model:visible="ipPopoverVisible" placement="bottom-end" :width="240" trigger="click">
               <template #reference>
                 <el-button size="default" plain>分配空闲IP</el-button>
               </template>
@@ -227,7 +227,7 @@
 </template>
 
 <script setup>
-import { ref, computed, inject } from 'vue'
+import { ref, computed, inject, nextTick } from 'vue'
 import { Plus, Search, Refresh, Link, CopyDocument, DocumentCopy, Edit, Delete } from '@element-plus/icons-vue'
 import { useAppStore } from '../stores/app'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -240,6 +240,7 @@ const showDialog = ref(false)
 const editingService = ref(null)
 const formRef = ref(null)
 const checkingStatus = ref(false)
+const ipPopoverVisible = ref(false)
 
 const formRules = {
   name: [{ required: true, message: '请输入服务名', trigger: 'blur' }],
@@ -296,6 +297,7 @@ const assignFreeIp = (groupId) => {
   const ip = store.suggestNextFreeIp(groupId)
   if (ip) {
     form.value.ip_address = ip
+    ipPopoverVisible.value = false
     ElMessage.success(`已分配空闲 IP: ${ip}`)
   } else {
     ElMessage.warning('该分组内没有可用空闲 IP')
@@ -522,6 +524,7 @@ const openAddDialog = () => {
     description: ''
   }
   showDialog.value = true
+  nextTick(() => formRef.value?.clearValidate())
 }
 
 const editService = (s) => {
@@ -537,6 +540,7 @@ const editService = (s) => {
     description: s.description || ''
   }
   showDialog.value = true
+  nextTick(() => formRef.value?.clearValidate())
 }
 
 const saveService = async () => {
@@ -624,11 +628,11 @@ const confirmDelete = (s) => {
 
 .status-text {
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Consolas, monospace);
-  color: var(--text-secondary, #475569);
+  color: var(--text-secondary);
 }
 
 .status-unknown {
-  color: #cbd5e1;
+  color: var(--text-muted);
 }
 
 .ip-input-row {
@@ -647,13 +651,13 @@ const confirmDelete = (s) => {
 .ip-suggest-title {
   font-size: 12px;
   font-weight: 600;
-  color: var(--text-secondary, #64748b);
+  color: var(--text-secondary);
   margin-bottom: 4px;
 }
 
 .ip-suggest-empty {
   font-size: 12px;
-  color: #94a3b8;
+  color: var(--text-muted);
   padding: 6px 0;
 }
 
@@ -668,22 +672,19 @@ const confirmDelete = (s) => {
   align-items: center;
 }
 
-.filter-bar {
-  display: flex;
-  margin-bottom: 16px;
-}
-
 .service-table {
   background: var(--bg-white);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-lg);
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+  box-shadow: var(--shadow-sm);
   overflow: hidden;
 }
 
 :deep(.el-table) {
-  --el-table-border-color: var(--border-light, #ebeef5);
-  --el-table-header-bg-color: #f8fafc;
+  --el-table-border-color: var(--border-light);
+  --el-table-header-bg-color: var(--bg-gray-50);
+  --el-table-tr-bg-color: var(--bg-white);
+  --el-table-row-hover-bg-color: var(--bg-gray-50);
 }
 
 :deep(.el-table::before) {
@@ -691,17 +692,17 @@ const confirmDelete = (s) => {
 }
 
 :deep(.el-table--striped .el-table__body tr.el-table__row--striped td.el-table__cell) {
-  background-color: #fafafa;
+  background-color: var(--bg-gray-50);
 }
 
 .mono {
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Consolas, monospace);
   font-size: 0.8125rem;
-  color: #334155;
-  background-color: #f1f5f9;
+  color: var(--text-secondary);
+  background-color: var(--bg-gray-100);
   padding: 3px 6px;
   border-radius: 4px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--border-color);
 }
 
 .th-sortable {

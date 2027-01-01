@@ -264,14 +264,29 @@ export function createAppStore() {
   })
 
   const totalPowerWatts = computed(() => {
+    let total = 0
     const sumWatts = (list) => list.reduce((sum, item) => sum + (Number(item.powerWatts) || 0), 0)
-    return (
-      sumWatts(state.computers) +
-      sumWatts(state.allHardware.cpus) +
-      sumWatts(state.allHardware.rams) +
-      sumWatts(state.allHardware.disks) +
-      sumWatts(state.allHardware.pcieDevices)
-    )
+    const assignedComputerIds = new Set(state.computers.map(c => c.id))
+    state.computers.forEach(c => {
+      const hostWatts = Number(c.powerWatts) || 0
+      if (hostWatts > 0) {
+        total += hostWatts
+      } else {
+        total +=
+          sumWatts(state.allHardware.cpus.filter(h => h.computerId === c.id)) +
+          sumWatts(state.allHardware.rams.filter(h => h.computerId === c.id)) +
+          sumWatts(state.allHardware.disks.filter(h => h.computerId === c.id)) +
+          sumWatts(state.allHardware.pcieDevices.filter(h => h.computerId === c.id))
+      }
+    })
+    // Include unassigned hardware
+    const isUnassigned = (h) => !h.computerId || !assignedComputerIds.has(h.computerId)
+    total +=
+      sumWatts(state.allHardware.cpus.filter(isUnassigned)) +
+      sumWatts(state.allHardware.rams.filter(isUnassigned)) +
+      sumWatts(state.allHardware.disks.filter(isUnassigned)) +
+      sumWatts(state.allHardware.pcieDevices.filter(isUnassigned))
+    return total
   })
 
   const totalVms = computed(() =>
@@ -666,7 +681,15 @@ export function createAppStore() {
     state.allHardware.disks.forEach(d => { if (d.computerId === id) d.computerId = null })
     state.allHardware.pcieDevices.forEach(p => { if (p.computerId === id) p.computerId = null })
     state.allOsInstances = state.allOsInstances.filter(os => os.computerId !== id)
+    const deletedServiceIds = state.services
+      .filter(s => deletedOsIds.has(s.osInstanceId))
+      .map(s => s.id)
     state.services = state.services.filter(s => !deletedOsIds.has(s.osInstanceId))
+    if (deletedServiceIds.length > 0) {
+      const nextStatuses = { ...state.serviceStatuses }
+      deletedServiceIds.forEach(sid => { delete nextStatuses[sid] })
+      state.serviceStatuses = nextStatuses
+    }
   }
 
   // ==================== Hardware CRUD ====================
@@ -954,7 +977,15 @@ export function createAppStore() {
     state.allOsInstances.forEach(o => {
       if (o.parentOsId === id) o.parentOsId = null
     })
+    const deletedServiceIds = state.services
+      .filter(s => s.osInstanceId === id)
+      .map(s => s.id)
     state.services = state.services.filter(s => s.osInstanceId !== id)
+    if (deletedServiceIds.length > 0) {
+      const nextStatuses = { ...state.serviceStatuses }
+      deletedServiceIds.forEach(sid => { delete nextStatuses[sid] })
+      state.serviceStatuses = nextStatuses
+    }
 
     if (computerId) {
       const fullRes = mapComputer(await api.getComputer(computerId))
@@ -966,12 +997,21 @@ export function createAppStore() {
   // ==================== Service CRUD ====================
   async function saveService(osInstanceId, form, editingId = null) {
     if (editingId) {
-      await api.updateService(editingId, form)
+      const res = await api.updateService(editingId, form)
       const idx = state.services.findIndex(s => s.id === editingId)
-      if (idx >= 0) Object.assign(state.services[idx], form)
+      if (idx >= 0) {
+        const nextOsId = res?.os_instance_id ?? form.osInstanceId ?? form.os_instance_id ?? state.services[idx].osInstanceId
+        state.services[idx] = {
+          ...state.services[idx],
+          ...form,
+          ...(res || {}),
+          osInstanceId: nextOsId,
+          os_instance_id: nextOsId
+        }
+      }
     } else {
       const res = await api.createService(osInstanceId, form)
-      state.services.push({ ...res, osInstanceId })
+      state.services.push({ ...res, osInstanceId: res?.os_instance_id ?? osInstanceId })
     }
   }
 
@@ -1000,10 +1040,10 @@ export function createAppStore() {
     if (editingId) {
       const res = await api.updateIpGroup(editingId, payload)
       const idx = state.ipGroups.findIndex(g => g.id === editingId)
-      if (idx >= 0) state.ipGroups[idx] = mapIpGroup(res || { id: editingId, ...payload })
+      if (idx >= 0) state.ipGroups[idx] = mapIpGroup({ ...payload, ...(res || {}), id: res?.id ?? editingId })
     } else {
       const res = await api.createIpGroup(payload)
-      state.ipGroups.push(mapIpGroup(res || { ...payload }))
+      state.ipGroups.push(mapIpGroup({ ...payload, ...(res || {}) }))
     }
   }
 

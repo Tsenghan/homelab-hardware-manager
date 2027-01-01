@@ -12,9 +12,13 @@ def get_type_configs():
 
 @type_configs_bp.route('/type-configs', methods=['POST'])
 def create_type_config():
-    data = request.get_json() or {}
-    category = data.get('category')
-    name = data.get('name')
+    data = request.get_json(silent=True)
+    if data is None or not isinstance(data, dict):
+        return jsonify({'error': 'Invalid JSON payload'}), 400
+    category = (data.get('category') or '').strip() if isinstance(data.get('category'), str) else ''
+    name = (data.get('name') or '').strip() if isinstance(data.get('name'), str) else ''
+    if not category or not name:
+        return jsonify({'error': 'category and name are required'}), 400
 
     # 检查同名配置是否已存在
     existing = TypeConfig.query.filter_by(category=category, name=name).first()

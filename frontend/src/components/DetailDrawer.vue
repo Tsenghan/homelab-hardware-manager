@@ -15,6 +15,14 @@
           <div class="info-section">
             <div class="info-row"><span class="label">名称</span><span class="value">{{ data.name }}</span></div>
             <div class="info-row"><span class="label">位置</span><span class="value">{{ data.location || '-' }}</span></div>
+            <div v-if="data.ipmiUrl" class="info-row">
+              <span class="label">IPMI</span>
+              <span class="value">
+                <a v-if="isHttpUrl(data.ipmiUrl)" :href="data.ipmiUrl" target="_blank" rel="noopener noreferrer" class="mono-link">{{ data.ipmiUrl }}</a>
+                <span v-else class="mono">{{ data.ipmiUrl }}</span>
+              </span>
+            </div>
+            <div v-if="data.powerWatts" class="info-row"><span class="label">功耗</span><span class="value mono">{{ data.powerWatts }} W</span></div>
             <div v-if="data.remarks" class="info-row"><span class="label">备注</span><span class="value">{{ data.remarks }}</span></div>
           </div>
 
@@ -38,6 +46,13 @@
             <div class="item-meta">{{ store.formatCapacity(disk.capacity) }} {{ disk.interface }}</div>
           </div>
           <div v-if="getComputerDisks(data.id).length === 0" class="empty-text">暂无硬盘</div>
+
+          <div class="section-title" style="margin-top:16px;"><Chip theme="outline" size="14" stroke="currentColor" /> PCIe设备</div>
+          <div v-for="pcie in getComputerPcieDevices(data.id)" :key="pcie.id" class="hardware-item col-item">
+            <div class="item-name">{{ pcie.name || pcie.model }}</div>
+            <div class="item-meta">{{ [pcie.deviceType, pcie.model].filter(Boolean).join(' · ') || '-' }}</div>
+          </div>
+          <div v-if="getComputerPcieDevices(data.id).length === 0" class="empty-text">暂无PCIe设备</div>
 
           <div class="section-title" style="margin-top:16px;">
             <ComputerOne theme="outline" size="14" stroke="currentColor" /> 系统
@@ -119,7 +134,7 @@
 <script setup>
 import { computed, inject } from 'vue'
 import { Link, CopyDocument, Delete, InfoFilled, Edit } from '@element-plus/icons-vue'
-import { Cpu, MemoryOne, HardDisk, ComputerOne, System } from '@icon-park/vue-next'
+import { Cpu, MemoryOne, HardDisk, ComputerOne, System, Chip } from '@icon-park/vue-next'
 import { useAppStore } from '../stores/app'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
@@ -155,9 +170,11 @@ const handleClose = () => {
 const getComputerCpus = (cid) => store.getComputerCpus(cid)
 const getComputerRams = (cid) => store.getComputerRams(cid)
 const getComputerDisks = (cid) => store.getComputerDisks(cid)
+const getComputerPcieDevices = (cid) => store.getComputerPcieDevices(cid)
 const getComputerOsInstances = (cid) => store.getComputerOsInstances(cid)
 const getOsServices = (osId) => store.getOsServices(osId)
 const getOsInstanceName = (id) => store.getOsInstanceName(id)
+const isHttpUrl = (url) => /^https?:\/\//i.test(String(url || '').trim())
 
 const getOsTypeStyle = (typeName) => {
   const color = store.state.typeConfigs.find(t => t.category === 'os_type' && t.name === typeName)?.color || '#f59e0b'
@@ -214,7 +231,8 @@ const handleSmartAction = async () => {
 
 const copyServiceUrl = async () => {
   if (!props.data) return
-  const value = `${props.data.protocol}://${props.data.ip_address}:${props.data.port}`
+  const action = store.getSmartServiceAction(props.data)
+  const value = action.value || `${props.data.ip_address}:${props.data.port}`
   try {
     await store.copyToClipboard(value)
     ElMessage.success('已复制')
@@ -404,9 +422,15 @@ const confirmDeleteService = () => {
 .value.mono {
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Consolas, monospace);
   font-weight: 500;
-  color: #334155;
-  background: #f1f5f9;
+  color: var(--text-secondary);
+  background: var(--bg-gray-100);
   padding: 2px 6px;
   border-radius: 4px;
+}
+
+.mono-link {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Consolas, monospace);
+  color: var(--primary-color);
+  word-break: break-all;
 }
 </style>

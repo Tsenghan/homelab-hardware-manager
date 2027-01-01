@@ -77,8 +77,8 @@
           <tbody>
             <tr v-for="cpu in filteredCpus" :key="cpu.id">
               <td><span class="tech-data">{{ cpu.model }}</span></td>
-              <td><span class="tech-data">{{ cpu.cores }} 核</span></td>
-              <td><span class="tech-data">{{ cpu.clockSpeed }} GHz</span></td>
+              <td><span v-if="cpu.cores != null" class="tech-data">{{ cpu.cores }} 核</span><span v-else>-</span></td>
+              <td><span v-if="cpu.clockSpeed != null" class="tech-data">{{ cpu.clockSpeed }} GHz</span><span v-else>-</span></td>
               <td>{{ cpu.vendor || '-' }}</td>
               <td><span v-if="cpu.serialNumber" class="mono-text">{{ cpu.serialNumber }}</span><span v-else>-</span></td>
               <td>{{ formatPrice(cpu.price) }}</td>
@@ -469,7 +469,15 @@
             <el-col :span="12"><el-form-item label="品牌"><el-input v-model="hardwareEditForm.brand" /></el-form-item></el-col>
             <el-col :span="12"><el-form-item label="型号" prop="model"><el-input v-model="hardwareEditForm.model" /></el-form-item></el-col>
             <el-col :span="12"><el-form-item label="容量 (GB)"><el-input-number v-model="hardwareEditForm.capacity" :min="1" style="width:100%" /></el-form-item></el-col>
-            <el-col :span="12"><el-form-item label="类型"><el-input v-model="hardwareEditForm.type" /></el-form-item></el-col>
+            <el-col :span="12">
+              <el-form-item label="类型">
+                <el-select v-model="hardwareEditForm.type" allow-create filterable style="width:100%">
+                  <el-option label="DDR3" value="DDR3" />
+                  <el-option label="DDR4" value="DDR4" />
+                  <el-option label="DDR5" value="DDR5" />
+                </el-select>
+              </el-form-item>
+            </el-col>
             <el-col :span="12"><el-form-item label="供应商"><el-input v-model="hardwareEditForm.vendor" /></el-form-item></el-col>
             <el-col :span="12"><el-form-item label="序列号"><el-input v-model="hardwareEditForm.serialNumber" /></el-form-item></el-col>
             <el-col :span="12"><el-form-item label="价格 (¥)"><el-input-number v-model="hardwareEditForm.price" :min="0" :precision="2" style="width:100%" /></el-form-item></el-col>
@@ -552,7 +560,7 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, nextTick } from 'vue'
 import { Plus, Search } from '@element-plus/icons-vue'
 import { Cpu, MemoryOne, HardDisk, Chip } from '@icon-park/vue-next'
 import { useAppStore } from '../stores/app'
@@ -678,8 +686,10 @@ const defaultForms = () => ({
 const hardwareForm = ref(defaultForms())
 
 const openAddDialog = () => {
+  const tab = hardwareTab.value
+  hardwareForm.value[tab] = defaultForms()[tab]
   showDialog.value = true
-  addFormRef.value?.clearValidate()
+  nextTick(() => addFormRef.value?.clearValidate())
 }
 
 const saveHardware = async () => {
@@ -701,7 +711,7 @@ const saveHardware = async () => {
     hardwareForm.value[tab] = defaultForms()[tab]
     ElMessage.success('添加成功')
   } catch (e) {
-    ElMessage.error(e.response?.data?.error || '添加失败')
+    ElMessage.error(e.response?.data?.error || e.message || '添加失败')
   }
 }
 
@@ -771,7 +781,7 @@ const openHardwareEdit = (type, hardware) => {
     }
   }
   showHardwareEditDialog.value = true
-  editFormRef.value?.clearValidate()
+  nextTick(() => editFormRef.value?.clearValidate())
 }
 
 const saveHardwareEdit = async () => {
@@ -795,7 +805,7 @@ const saveHardwareEdit = async () => {
     showHardwareEditDialog.value = false
     ElMessage.success('保存成功')
   } catch (e) {
-    ElMessage.error(e.response?.data?.error || '保存失败')
+    ElMessage.error(e.response?.data?.error || e.message || '保存失败')
   }
 }
 
@@ -818,7 +828,7 @@ const confirmDeleteHardware = (type, item) => {
       }
       ElMessage.success('删除成功')
     } catch (e) {
-      ElMessage.error(e.response?.data?.error || '删除失败')
+      ElMessage.error(e.response?.data?.error || e.message || '删除失败')
     }
   }).catch(() => {})
 }
@@ -875,19 +885,19 @@ const confirmDeleteHardware = (type, item) => {
 }
 
 .hardware-table th {
-  background: var(--bg-gray, #f8fafc);
+  background: var(--bg-gray-50);
   font-weight: 500;
   font-size: 0.75rem;
-  color: var(--text-secondary, #64748b);
+  color: var(--text-secondary);
   white-space: nowrap;
 }
 
 .hardware-table tbody tr:nth-child(even) td {
-  background-color: var(--bg-hover, #fafafa);
+  background-color: var(--bg-gray-50);
 }
 
 .hardware-table tbody tr:hover td {
-  background-color: var(--bg-gray, #f1f5f9);
+  background-color: var(--bg-gray-100);
 }
 
 .hardware-table tr:last-child td {
@@ -907,8 +917,8 @@ const confirmDeleteHardware = (type, item) => {
 .tech-data {
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Consolas, monospace);
   font-weight: 600;
-  color: var(--text-primary, #0f172a);
-  background: var(--bg-gray, #f1f5f9);
+  color: var(--text-primary);
+  background: var(--bg-gray-100);
   padding: 2px 6px;
   border-radius: 4px;
   font-size: 0.75rem;
@@ -938,9 +948,9 @@ const confirmDeleteHardware = (type, item) => {
   padding: 6px 12px;
   font-size: 0.8125rem;
   transition: all 0.2s ease;
-  border: 1px solid var(--border-light, #e4e7ed);
-  background: var(--bg-gray, #f8fafc);
-  color: var(--text-secondary, #64748b);
+  border: 1px solid var(--border-color);
+  background: var(--bg-gray-50);
+  color: var(--text-secondary);
   display: inline-flex;
   align-items: center;
   gap: 4px;

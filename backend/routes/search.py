@@ -21,6 +21,7 @@ def search():
     computers = Computer.query.filter(
         Computer.name.ilike(f'%{query}%') |
         Computer.ip.ilike(f'%{query}%') |
+        Computer.ipmi_url.ilike(f'%{query}%') |
         Computer.location.ilike(f'%{query}%') |
         Computer.remarks.ilike(f'%{query}%')
     ).all()
@@ -31,6 +32,22 @@ def search():
             'name': c.name,
             'ip': c.ip,
             'location': c.location
+        })
+
+    pcie_devices = PcieDevice.query.filter(
+        PcieDevice.name.ilike(f'%{query}%') |
+        PcieDevice.model.ilike(f'%{query}%') |
+        PcieDevice.serial_number.ilike(f'%{query}%')
+    ).all()
+    for p in pcie_devices:
+        results.append({
+            'type': 'pcie_device',
+            'id': p.id,
+            'name': p.name,
+            'device_type': p.device_type,
+            'model': p.model,
+            'computer_id': p.computer_id,
+            'computer_name': p.computer.name if p.computer else None
         })
 
     os_instances = OsInstance.query.filter(
@@ -83,7 +100,7 @@ def get_audit_logs():
 @search_bp.route('/export', methods=['GET'])
 def export_data():
     data = {
-        'version': current_app.config.get('APP_VERSION', '1.0.1'),
+        'version': current_app.config.get('APP_VERSION', '1.0.2'),
         'exportDate': datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z'),
         'typeConfigs': [t.to_dict() for t in TypeConfig.query.all()],
         'ipGroups': [g.to_dict() for g in IpGroup.query.all()],
@@ -102,6 +119,21 @@ def export_data():
     response = jsonify(data)
     response.headers['Content-Disposition'] = 'attachment; filename=hardware_data.json'
     return response
+
+
+def _md_cell(val):
+    if val is None:
+        return ''
+    return str(val).replace('|', '\\|').replace('\r\n', ' ').replace('\n', ' ').replace('\r', ' ')
+
+
+def _csv_safe(val):
+    if val is None:
+        return ''
+    s = str(val)
+    if s and s[0] in ('=', '+', '-', '@'):
+        return "'" + s
+    return s
 
 
 @search_bp.route('/export/markdown', methods=['GET'])
@@ -144,8 +176,8 @@ def export_markdown():
         ram_gb = sum((r.capacity_gb or 0) for r in c.rams)
         disk_gb = sum((d.capacity_gb or 0) for d in c.disks)
         lines.append(
-            f'| {c.name or ""} | {c.ip or ""} | {c.location or ""} | {c.status or ""} | '
-            f'{c.power_watts if c.power_watts is not None else ""} | {ram_gb} | {disk_gb} | {c.ipmi_url or ""} |'
+            f'| {_md_cell(c.name)} | {_md_cell(c.ip)} | {_md_cell(c.location)} | {_md_cell(c.status)} | '
+            f'{_md_cell(c.power_watts)} | {ram_gb} | {disk_gb} | {_md_cell(c.ipmi_url)} |'
         )
 
     lines += [
@@ -157,8 +189,8 @@ def export_markdown():
     ]
     for o in os_instances:
         lines.append(
-            f'| {o.name or ""} | {o.os_type or ""} | {o.computer.name if o.computer else ""} | '
-            f'{o.ip_address or ""} | {o.port if o.port is not None else ""} | {o.pcie_passthrough or ""} |'
+            f'| {_md_cell(o.name)} | {_md_cell(o.os_type)} | {_md_cell(o.computer.name if o.computer else "")} | '
+            f'{_md_cell(o.ip_address)} | {_md_cell(o.port)} | {_md_cell(o.pcie_passthrough)} |'
         )
 
     lines += [
@@ -170,9 +202,9 @@ def export_markdown():
     ]
     for s in services:
         lines.append(
-            f'| {s.name or ""} | {s.type or ""} | {s.protocol or ""} | {s.ip_address or ""} | '
-            f'{s.port if s.port is not None else ""} | {s.os_instance.name if s.os_instance else ""} | '
-            f'{(s.description or "").replace(chr(10), " ")} |'
+            f'| {_md_cell(s.name)} | {_md_cell(s.type)} | {_md_cell(s.protocol)} | {_md_cell(s.ip_address)} | '
+            f'{_md_cell(s.port)} | {_md_cell(s.os_instance.name if s.os_instance else "")} | '
+            f'{_md_cell(s.description)} |'
         )
 
     if pcies:
@@ -186,9 +218,9 @@ def export_markdown():
         for p in pcies:
             host_name = p.computer.name if p.computer else '闲置'
             lines.append(
-                f'| {p.name or ""} | {p.device_type or ""} | {p.model or ""} | {host_name} | '
-                f'{p.vendor or ""} | {p.serial_number or ""} | {p.power_watts if p.power_watts is not None else ""} | '
-                f'{p.price if p.price is not None else ""} |'
+                f'| {_md_cell(p.name)} | {_md_cell(p.device_type)} | {_md_cell(p.model)} | {_md_cell(host_name)} | '
+                f'{_md_cell(p.vendor)} | {_md_cell(p.serial_number)} | {_md_cell(p.power_watts)} | '
+                f'{_md_cell(p.price)} |'
             )
 
     if ip_groups:
@@ -201,8 +233,8 @@ def export_markdown():
         ]
         for g in ip_groups:
             lines.append(
-                f'| {g.name or ""} | {g.subnet or ""} | {g.start_ip or ""} | {g.end_ip or ""} | '
-                f'{g.vlan_id or ""} | {g.gateway or ""} | {g.dns or ""} |'
+                f'| {_md_cell(g.name)} | {_md_cell(g.subnet)} | {_md_cell(g.start_ip)} | {_md_cell(g.end_ip)} | '
+                f'{_md_cell(g.vlan_id)} | {_md_cell(g.gateway)} | {_md_cell(g.dns)} |'
             )
 
     content = '\n'.join(lines) + '\n'
@@ -223,44 +255,47 @@ def export_csv():
         'price', 'warranty_until', 'power_watts', 'remarks',
     ])
 
+    def _write_row(row):
+        writer.writerow([_csv_safe(v) for v in row])
+
     for c in Computer.query.all():
-        writer.writerow([
+        _write_row([
             'computer', c.id, c.name, c.name, c.status, c.location,
             c.ip, '', '', '', '', '', '', c.power_watts, c.remarks,
         ])
     for cpu in CPU.query.all():
-        writer.writerow([
+        _write_row([
             'cpu', cpu.id, cpu.model, cpu.computer.name if cpu.computer else '',
             f'{cpu.cores or ""}C', cpu.model, '', '', '', cpu.vendor,
             cpu.serial_number, cpu.price, cpu.warranty_until, cpu.power_watts, cpu.remarks,
         ])
     for ram in RAM.query.all():
-        writer.writerow([
+        _write_row([
             'ram', ram.id, f'{ram.brand or ""} {ram.model or ""}'.strip(),
             ram.computer.name if ram.computer else '', ram.ram_type, ram.model,
             '', '', ram.capacity_gb, ram.vendor, ram.serial_number,
             ram.price, ram.warranty_until, ram.power_watts, ram.remarks,
         ])
     for disk in Disk.query.all():
-        writer.writerow([
+        _write_row([
             'disk', disk.id, f'{disk.brand or ""} {disk.model or ""}'.strip(),
             disk.computer.name if disk.computer else '', disk.interface, disk.model,
             '', '', disk.capacity_gb, disk.vendor, disk.serial_number,
             disk.price, disk.warranty_until, disk.power_watts, disk.remarks,
         ])
     for p in PcieDevice.query.all():
-        writer.writerow([
+        _write_row([
             'pcie_device', p.id, p.name, p.computer.name if p.computer else '',
             p.device_type, p.model, '', '', '', p.vendor, p.serial_number,
             p.price, p.warranty_until, p.power_watts, p.remarks,
         ])
     for o in OsInstance.query.all():
-        writer.writerow([
+        _write_row([
             'os_instance', o.id, o.name, o.computer.name if o.computer else '',
             o.os_type, '', o.ip_address, o.port, '', '', '', '', '', '', o.notes,
         ])
     for s in Service.query.all():
-        writer.writerow([
+        _write_row([
             'service', s.id, s.name, s.os_instance.name if s.os_instance else '',
             s.type, s.protocol, s.ip_address, s.port, '', '', '', '', '', '', s.description,
         ])
@@ -312,7 +347,9 @@ def _parse_import_payload(data):
         cpus = hw.get('cpus', [])
         rams = hw.get('rams', [])
         disks = hw.get('disks', [])
-        if 'pcieDevices' in data and isinstance(data['pcieDevices'], list):
+        if 'pcieDevices' in data:
+            if not isinstance(data['pcieDevices'], list):
+                raise ValueError('pcieDevices must be a list')
             pcie_devices = data['pcieDevices']
         else:
             pcie_devices = hw.get('pcieDevices', hw.get('pcie_devices', []))
@@ -593,10 +630,26 @@ def import_data():
                 pending_parent_links.append((os_obj, old_parent_id))
             counts['osInstances'] += 1
 
-        # Pass 2: remap parent_os_id
+        # Pass 2: remap parent_os_id (skip cross-host parents and break any cycles)
         for os_obj, old_parent_id in pending_parent_links:
             new_parent_id = os_map.get(old_parent_id)
-            if new_parent_id is not None and new_parent_id != os_obj.id:
+            if new_parent_id is None or new_parent_id == os_obj.id:
+                continue
+            parent_obj = db.session.get(OsInstance, new_parent_id)
+            if parent_obj is None or parent_obj.computer_id != os_obj.computer_id:
+                continue
+            visited = {os_obj.id}
+            cursor = parent_obj
+            creates_cycle = False
+            while cursor is not None:
+                if cursor.id in visited:
+                    creates_cycle = True
+                    break
+                visited.add(cursor.id)
+                if cursor.parent_os_id is None:
+                    break
+                cursor = db.session.get(OsInstance, cursor.parent_os_id)
+            if not creates_cycle:
                 os_obj.parent_os_id = new_parent_id
 
         # 6. Services

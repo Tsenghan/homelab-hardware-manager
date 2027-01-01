@@ -171,7 +171,7 @@
             <div style="display:flex;justify-content:space-between;align-items:center">
               <div>
                 <div>{{ cpu.model }}</div>
-                <div style="font-size:12px;color:#909399">{{ cpu.cores }}核 @ {{ cpu.clockSpeed || '-' }}GHz</div>
+                <div class="selector-sub">{{ cpu.cores }}核 @ {{ cpu.clockSpeed || '-' }}GHz</div>
               </div>
               <el-button size="small" text @click.stop="openHardwareEdit('cpu', cpu)">
                 <el-icon><Edit /></el-icon>
@@ -195,7 +195,7 @@
             <div style="display:flex;justify-content:space-between;align-items:center">
               <div>
                 <div>{{ ram.brand }} {{ ram.model }}</div>
-                <div style="font-size:12px;color:#909399">{{ ram.capacity }}GB {{ ram.type }}</div>
+                <div class="selector-sub">{{ ram.capacity }}GB {{ ram.type }}</div>
               </div>
               <el-button size="small" text @click.stop="openHardwareEdit('ram', ram)">
                 <el-icon><Edit /></el-icon>
@@ -219,7 +219,7 @@
             <div style="display:flex;justify-content:space-between;align-items:center">
               <div>
                 <div>{{ disk.brand }} {{ disk.model }}</div>
-                <div style="font-size:12px;color:#909399">{{ formatCapacity(disk.capacity) }} {{ disk.interface }} {{ disk.isBootDisk ? '(启动盘)' : '' }}</div>
+                <div class="selector-sub">{{ formatCapacity(disk.capacity) }} {{ disk.interface }} {{ disk.isBootDisk ? '(启动盘)' : '' }}</div>
               </div>
               <el-button size="small" text @click.stop="openHardwareEdit('disk', disk)">
                 <el-icon><Edit /></el-icon>
@@ -243,7 +243,7 @@
             <div style="display:flex;justify-content:space-between;align-items:center">
               <div>
                 <div>{{ pcie.name }}</div>
-                <div style="font-size:12px;color:#909399">{{ pcie.deviceType || 'PCIe' }} · {{ pcie.model || '-' }}</div>
+                <div class="selector-sub">{{ pcie.deviceType || 'PCIe' }} · {{ pcie.model || '-' }}</div>
               </div>
               <el-button size="small" text @click.stop="openHardwareEdit('pcie', pcie)">
                 <el-icon><Edit /></el-icon>
@@ -276,7 +276,7 @@
             <el-input-number v-model="hardwareEditForm.clockSpeed" :min="0" :precision="2" />
           </el-form-item>
           <el-form-item label="购买日期">
-            <el-input v-model="hardwareEditForm.purchaseDate" placeholder="如 2024-01-15" />
+            <el-date-picker v-model="hardwareEditForm.purchaseDate" type="date" value-format="YYYY-MM-DD" placeholder="选择日期" style="width: 100%" />
           </el-form-item>
           <el-form-item label="备注">
             <el-input v-model="hardwareEditForm.remarks" type="textarea" :rows="2" />
@@ -296,7 +296,7 @@
             <el-input v-model="hardwareEditForm.type" placeholder="如 DDR4" />
           </el-form-item>
           <el-form-item label="购买日期">
-            <el-input v-model="hardwareEditForm.purchaseDate" placeholder="如 2024-01-15" />
+            <el-date-picker v-model="hardwareEditForm.purchaseDate" type="date" value-format="YYYY-MM-DD" placeholder="选择日期" style="width: 100%" />
           </el-form-item>
           <el-form-item label="备注">
             <el-input v-model="hardwareEditForm.remarks" type="textarea" :rows="2" />
@@ -351,7 +351,7 @@
             <el-switch v-model="hardwareEditForm.isBootDisk" />
           </el-form-item>
           <el-form-item label="购买日期">
-            <el-input v-model="hardwareEditForm.purchaseDate" placeholder="如 2024-01-15" />
+            <el-date-picker v-model="hardwareEditForm.purchaseDate" type="date" value-format="YYYY-MM-DD" placeholder="选择日期" style="width: 100%" />
           </el-form-item>
           <el-form-item label="备注">
             <el-input v-model="hardwareEditForm.remarks" type="textarea" :rows="2" />
@@ -367,7 +367,7 @@
 </template>
 
 <script setup>
-import { ref, computed, inject } from 'vue'
+import { ref, computed, inject, nextTick } from 'vue'
 import { Plus, Search, Edit, Delete } from '@element-plus/icons-vue'
 import { Computer } from '@icon-park/vue-next'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -529,7 +529,7 @@ const openAddDialog = () => {
   editingComputer.value = null
   resetForm()
   showDialog.value = true
-  hostFormRef.value?.clearValidate()
+  nextTick(() => hostFormRef.value?.clearValidate())
 }
 
 const editComputer = (c) => {
@@ -548,10 +548,10 @@ const editComputer = (c) => {
     cpuIds: [...(c.cpuIds || [])],
     ramIds: [...(c.ramIds || [])],
     diskIds: [...(c.diskIds || [])],
-    pcieDeviceIds: [...(c.pcieDeviceIds || assignedPcieIds)]
+    pcieDeviceIds: [...assignedPcieIds]
   }
   showDialog.value = true
-  hostFormRef.value?.clearValidate()
+  nextTick(() => hostFormRef.value?.clearValidate())
 }
 
 const saveComputer = async () => {
@@ -569,7 +569,7 @@ const saveComputer = async () => {
     resetForm()
     ElMessage.success('保存成功')
   } catch (e) {
-    ElMessage.error(e.response?.data?.error || '保存失败')
+    ElMessage.error(e.response?.data?.error || e.message || '保存失败')
   }
 }
 
@@ -583,7 +583,7 @@ const confirmDelete = (computer) => {
       await store.deleteComputer(computer.id)
       ElMessage.success('删除成功')
     } catch (e) {
-      ElMessage.error(e.response?.data?.error || '删除失败')
+      ElMessage.error(e.response?.data?.error || e.message || '删除失败')
     }
   }).catch(() => {})
 }
@@ -643,7 +643,7 @@ const saveHardwareEdit = async () => {
     showHardwareEditDialog.value = false
     ElMessage.success('保存成功')
   } catch (e) {
-    ElMessage.error(e.response?.data?.error || '保存失败')
+    ElMessage.error(e.response?.data?.error || e.message || '保存失败')
   }
 }
 
@@ -763,11 +763,11 @@ const resetForm = () => {
 
 .computer-location {
   font-size: 0.72rem;
-  color: var(--text-secondary, #475569);
-  background: var(--bg-gray, #f1f5f9);
+  color: var(--text-secondary);
+  background: var(--bg-gray-100);
   padding: 2px 6px;
   border-radius: 4px;
-  border: 1px solid var(--border-light, #e2e8f0);
+  border: 1px solid var(--border-color);
 }
 
 .computer-remarks {
@@ -845,15 +845,20 @@ const resetForm = () => {
 
 .checkbox-item {
   padding: 10px 12px;
-  background: var(--bg-gray, #f8fafc);
+  background: var(--bg-gray-50);
   border-radius: 8px;
   cursor: pointer;
   transition: all 0.2s;
-  border: 1px solid var(--border-light, #e2e8f0);
+  border: 1px solid var(--border-color);
+}
+
+.selector-sub {
+  font-size: 12px;
+  color: var(--text-secondary);
 }
 
 .checkbox-item:hover {
-  border-color: #94a3b8;
+  border-color: var(--primary-lighter);
 }
 
 .checkbox-item.selected {

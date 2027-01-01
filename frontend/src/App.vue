@@ -200,7 +200,7 @@
 </template>
 
 <script setup>
-import { ref, computed, provide, onMounted } from 'vue'
+import { ref, computed, watch, provide, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Computer } from '@icon-park/vue-next'
 import GlobalHeader from './components/GlobalHeader.vue'
@@ -265,6 +265,12 @@ const drawerData = computed(() => {
     return store.state.services.find(s => s.id === drawerId.value) || null
   }
   return null
+})
+
+watch(drawerData, (val) => {
+  if (drawerVisible.value && !val) {
+    drawerVisible.value = false
+  }
 })
 
 // 添加系统对话框状态
@@ -356,7 +362,14 @@ const editOsIpWarning = computed(() => store.isIpOccupied(editOsForm.value.ip_ad
 const serviceIpWarning = computed(() => store.isIpOccupied(serviceForm.value.ip_address, 'service', serviceForm.value.id))
 
 const assignFreeIp = (targetForm) => {
-  const freeIp = store.suggestNextFreeIp()
+  let freeIp = null
+  for (const g of store.state.ipGroups) {
+    const candidate = store.suggestNextFreeIp(g.id)
+    if (candidate) {
+      freeIp = candidate
+      break
+    }
+  }
   if (freeIp) {
     targetForm.ip_address = freeIp
     ElMessage.success(`已分配空闲 IP: ${freeIp}`)
@@ -382,11 +395,11 @@ const handleSearch = ({ type, data }) => {
     openDrawer('os_instance', store.getOsInstanceById(data.id) || data)
   } else if (type === 'service') {
     openDrawer('service', store.state.services.find(s => s.id === data.id) || data)
-  } else if (type === 'cpu' || type === 'ram' || type === 'disk') {
+  } else if (type === 'cpu' || type === 'ram' || type === 'disk' || type === 'pcie') {
     if (data.computerId) {
       openDrawer('computer', store.state.computers.find(c => c.id === data.computerId) || { id: data.computerId })
     } else {
-      ElMessage.info('该硬件未分配到任何主机')
+      ElMessage.info(type === 'pcie' ? '该PCIe设备未分配到任何主机' : '该硬件未分配到任何主机')
     }
   }
 }
@@ -397,7 +410,7 @@ const openAddOsDialog = (payload) => {
   addOsTargetComputerId.value = computerId
   osForm.value = {
     name: '',
-    os_type: 'Linux',
+    os_type: osTypeOptions.value[0]?.name || 'Linux',
     parent_os_id: parentOsId,
     ip_address: '',
     port: null,
@@ -478,7 +491,6 @@ const saveOsInstance = async () => {
   try {
     await store.saveOsInstance(addOsTargetComputerId.value, osForm.value)
     showAddOsDialog.value = false
-    handleRefresh()
     ElMessage.success('添加成功')
   } catch (e) {
     ElMessage.error(e.response?.data?.error || '添加失败')
@@ -493,7 +505,6 @@ const saveEditOsInstance = async () => {
   try {
     await store.updateOsInstance(editOsForm.value.id, editOsForm.value)
     showEditOsDialog.value = false
-    handleRefresh()
     ElMessage.success('保存成功')
   } catch (e) {
     ElMessage.error(e.response?.data?.error || '保存失败')
@@ -517,7 +528,6 @@ const saveServiceForm = async () => {
     }
     await store.saveService(serviceForm.value.osInstanceId, payload, serviceForm.value.id)
     showServiceDialog.value = false
-    handleRefresh()
     ElMessage.success(serviceForm.value.id ? '保存成功' : '添加成功')
   } catch (e) {
     ElMessage.error(e.response?.data?.error || (serviceForm.value.id ? '保存失败' : '添加失败'))

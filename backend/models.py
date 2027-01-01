@@ -16,6 +16,33 @@ def log_audit(entity_type, entity_id, action, summary=''):
     return entry
 
 
+def validate_parent_os(parent_os_id, computer_id, current_os_id=None):
+    """Validate parent_os_id exists, belongs to the same host, and forms no cycle.
+
+    Returns an error message string if invalid, or None if valid.
+    """
+    if parent_os_id is None:
+        return None
+    if current_os_id is not None and parent_os_id == current_os_id:
+        return 'Cannot set parent_os_id to self'
+    parent = db.session.get(OsInstance, parent_os_id)
+    if parent is None:
+        return f'Parent OS instance {parent_os_id} does not exist'
+    if parent.computer_id != computer_id:
+        return 'Parent OS instance must belong to the same host'
+    if current_os_id is not None:
+        visited = {current_os_id}
+        cursor = parent
+        while cursor is not None:
+            if cursor.id in visited:
+                return 'Setting this parent_os_id would create a cycle'
+            visited.add(cursor.id)
+            if cursor.parent_os_id is None:
+                break
+            cursor = db.session.get(OsInstance, cursor.parent_os_id)
+    return None
+
+
 class Computer(db.Model):
     __tablename__ = 'computers'
 

@@ -7,7 +7,7 @@ import sqlite3
 # Ensure backend/ is in path whether running via `python main.py` or gunicorn
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-APP_VERSION = os.environ.get("APP_VERSION", "1.0.1")
+APP_VERSION = os.environ.get("APP_VERSION", "1.0.2")
 
 from flask import Flask, send_from_directory, jsonify, request, session
 from flask_cors import CORS
@@ -61,9 +61,15 @@ MIGRATIONS = [
 def _set_sqlite_pragma(dbapi_connection, connection_record):
     if isinstance(dbapi_connection, sqlite3.Connection):
         cursor = dbapi_connection.cursor()
-        cursor.execute('PRAGMA journal_mode=WAL')
-        cursor.execute('PRAGMA busy_timeout=5000')
-        cursor.close()
+        try:
+            cursor.execute('PRAGMA busy_timeout=5000')
+            cursor.execute('PRAGMA foreign_keys=ON')
+            try:
+                cursor.execute('PRAGMA journal_mode=WAL')
+            except sqlite3.OperationalError as e:
+                print(f'Warning: SQLite WAL mode unavailable ({e}); falling back to default journal mode.')
+        finally:
+            cursor.close()
 
 
 def create_app(db_path=None):
@@ -88,11 +94,13 @@ def create_app(db_path=None):
     raw_origins = os.environ.get('CORS_ORIGINS', '*').strip()
     if raw_origins == '*':
         cors_origins = '*'
+        supports_creds = False
     else:
         cors_origins = [o.strip() for o in raw_origins.split(',') if o.strip()]
+        supports_creds = True
 
     db.init_app(app)
-    CORS(app, origins=cors_origins, supports_credentials=True)
+    CORS(app, origins=cors_origins, supports_credentials=supports_creds)
 
     def _auth_enabled():
         return bool(app.config.get('AUTH_PASSWORD'))

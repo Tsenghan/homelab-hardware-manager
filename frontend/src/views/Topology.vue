@@ -539,23 +539,23 @@ onMounted(() => {
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, monospace);
   font-size: 1rem;
   font-weight: 700;
-  color: #0f172a;
+  color: var(--text-primary);
   line-height: 1.2;
 }
 
 .stat-value small {
   font-size: 0.7rem;
   font-weight: 500;
-  color: #64748b;
+  color: var(--text-secondary);
 }
 
 .stat-item.has-idle .stat-value {
-  color: #d97706;
+  color: var(--warning-color, #d97706);
 }
 
 .stat-label {
   font-size: 0.72rem;
-  color: #64748b;
+  color: var(--text-secondary);
 }
 
 .stat-divider {
@@ -587,7 +587,7 @@ onMounted(() => {
 .tree-guide {
   width: 18px;
   margin-left: 16px;
-  border-left: 1px solid #cbd5e1;
+  border-left: 1px solid var(--border-color);
   flex-shrink: 0;
 }
 
@@ -609,8 +609,8 @@ onMounted(() => {
 }
 
 .tree-node:hover {
-  background: #f8fafc;
-  border-color: #f1f5f9;
+  background: var(--bg-gray-50);
+  border-color: var(--border-light);
 }
 
 .tree-node.matched {
@@ -640,13 +640,13 @@ onMounted(() => {
   flex-wrap: wrap;
   gap: 4px;
   font-weight: 500;
-  color: #1e293b;
+  color: var(--text-primary);
   font-size: 0.8125rem;
 }
 
 .node-notes {
   font-weight: 400;
-  color: #94a3b8;
+  color: var(--text-muted);
   font-size: 0.75rem;
   margin-left: 4px;
 }
@@ -654,8 +654,8 @@ onMounted(() => {
 .node-meta {
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, monospace);
   font-size: 0.7rem;
-  color: #64748b;
-  background: #f1f5f9;
+  color: var(--text-secondary);
+  background: var(--bg-gray-100);
   padding: 1px 5px;
   border-radius: 3px;
   white-space: nowrap;
@@ -716,8 +716,8 @@ onMounted(() => {
 }
 
 .node-expand:hover {
-  background: #e2e8f0;
-  color: #475569;
+  background: var(--bg-gray-100);
+  color: var(--text-primary);
 }
 
 .status-dot {

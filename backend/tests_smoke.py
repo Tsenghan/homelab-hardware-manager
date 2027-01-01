@@ -299,7 +299,35 @@ def _run_assertions(app, client):
         assert auth_client.get('/api/computers').status_code == 401
         app.config['AUTH_PASSWORD'] = ''
 
-        # 16. Deleting all computers and calling seed_data_if_empty does NOT re-seed
+        # 16. Round 3 integrity & validation regressions
+        # Missing name -> 400 (not 500)
+        assert client.post('/api/computers', json={'ip': '10.0.0.99'}).status_code == 400
+        assert client.post('/api/ip-groups', json={'subnet': '10.0.0.0/24'}).status_code == 400
+        assert client.post('/api/type-configs', json={'category': 'os_type'}).status_code == 400
+        assert client.post('/api/pcie-devices', json={'model': 'NoName'}).status_code == 400
+        assert client.post('/api/import?mode=replace', json={'pcieDevices': 'bad'}).status_code == 400
+
+        # Non-existent / null os_instance_id on PUT /api/services/<id> -> 400
+        svc_id = client.get('/api/services').get_json()[0]['id']
+        assert client.put(f'/api/services/{svc_id}', json={'os_instance_id': 999999}).status_code == 400
+        assert client.put(f'/api/services/{svc_id}', json={'os_instance_id': None}).status_code == 400
+
+        # Cross-host, non-existent, and indirect cycle parent_os_id -> 400
+        hc1 = client.post('/api/computers', json={'name': 'HostA |Pipe\nLine'}).get_json()['id']
+        hc2 = client.post('/api/computers', json={'name': 'HostB'}).get_json()['id']
+        oa = client.post(f'/api/computers/{hc1}/os-instances', json={'name': 'OS-A'}).get_json()['id']
+        ob = client.post(f'/api/computers/{hc1}/os-instances', json={'name': 'OS-B', 'parent_os_id': oa}).get_json()['id']
+        # Cross-host parent on POST & PUT
+        assert client.post(f'/api/computers/{hc2}/os-instances', json={'name': 'OS-C', 'parent_os_id': oa}).status_code == 400
+        assert client.put(f'/api/os-instances/{ob}', json={'parent_os_id': 999999}).status_code == 400
+        # Indirect cycle A -> B -> A
+        assert client.put(f'/api/os-instances/{oa}', json={'parent_os_id': ob}).status_code == 400
+
+        # Markdown table escaping for | and newlines
+        md = client.get('/api/export/markdown').get_data(as_text=True)
+        assert 'HostA \\|Pipe Line' in md, 'Markdown table cell not escaped properly'
+
+        # 17. Deleting all computers and calling seed_data_if_empty does NOT re-seed
         with app.app_context():
             for c in Computer.query.all():
                 db.session.delete(c)
@@ -307,7 +335,7 @@ def _run_assertions(app, client):
             seed_data_if_empty()
             assert Computer.query.count() == 0, 'Should not re-seed after deletion!'
 
-        print('ALL ROUND 1 + ROUND 2 SMOKE TESTS PASSED!')
+        print('ALL ROUND 1 + ROUND 2 + ROUND 3 SMOKE TESTS PASSED!')
 
 
 if __name__ == '__main__':

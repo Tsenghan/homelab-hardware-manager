@@ -200,7 +200,7 @@
       </el-form>
       <template #footer>
         <el-button @click="showEditDialog = false">取消</el-button>
-        <el-button type="primary" @click="saveEdit">保存</el-button>
+        <el-button type="primary" :loading="saving" @click="saveEdit">保存</el-button>
       </template>
     </el-dialog>
 
@@ -215,7 +215,7 @@
       </el-form>
       <template #footer>
         <el-button @click="showAddOsDialog = false">取消</el-button>
-        <el-button type="primary" @click="addType('os_type')">添加</el-button>
+        <el-button type="primary" :loading="saving" @click="addType('os_type')">添加</el-button>
       </template>
     </el-dialog>
 
@@ -230,7 +230,7 @@
       </el-form>
       <template #footer>
         <el-button @click="showAddProtocolDialog = false">取消</el-button>
-        <el-button type="primary" @click="addType('protocol')">添加</el-button>
+        <el-button type="primary" :loading="saving" @click="addType('protocol')">添加</el-button>
       </template>
     </el-dialog>
 
@@ -245,7 +245,7 @@
       </el-form>
       <template #footer>
         <el-button @click="showAddServiceTypeDialog = false">取消</el-button>
-        <el-button type="primary" @click="addType('service_type')">添加</el-button>
+        <el-button type="primary" :loading="saving" @click="addType('service_type')">添加</el-button>
       </template>
     </el-dialog>
 
@@ -257,7 +257,7 @@
       </el-form>
       <template #footer>
         <el-button @click="showAddDiskInterfaceDialog = false">取消</el-button>
-        <el-button type="primary" @click="addType('disk_interface')">添加</el-button>
+        <el-button type="primary" :loading="saving" @click="addType('disk_interface')">添加</el-button>
       </template>
     </el-dialog>
 
@@ -269,7 +269,7 @@
       </el-form>
       <template #footer>
         <el-button @click="showAddFileSystemDialog = false">取消</el-button>
-        <el-button type="primary" @click="addType('disk_file_system')">添加</el-button>
+        <el-button type="primary" :loading="saving" @click="addType('disk_file_system')">添加</el-button>
       </template>
     </el-dialog>
 
@@ -281,11 +281,12 @@
       </el-form>
       <template #footer>
         <el-button @click="showAddMountMethodDialog = false">取消</el-button>
-        <el-button type="primary" @click="addType('disk_mount_method')">添加</el-button>
+        <el-button type="primary" :loading="saving" @click="addType('disk_mount_method')">添加</el-button>
       </template>
     </el-dialog>
 
-  </div> </template>
+  </div>
+</template>
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
@@ -300,6 +301,7 @@ const store = useAppStore()
 const fileInput = ref(null)
 const importMode = ref('merge')
 const loadingLogs = ref(false)
+const saving = ref(false)
 
 const auditLogs = computed(() => store.state.auditLogs || [])
 
@@ -425,6 +427,7 @@ const handleImport = async (event) => {
   try {
     await store.importData(file, mode)
     ElMessage.success(mode === 'replace' ? '覆盖导入成功' : '合并导入成功')
+    loadLogs()
   } catch (e) {
     ElMessage.error('导入失败: ' + getErrorMessage(e))
   }
@@ -477,6 +480,8 @@ const addType = async (category) => {
     return
   }
 
+  if (saving.value) return
+  saving.value = true
   try {
     await store.addTypeConfig(category, form.name.trim(), form.color)
     form.name = ''
@@ -497,8 +502,11 @@ const addType = async (category) => {
       showAddMountMethodDialog.value = false
     }
     ElMessage.success('添加成功')
+    loadLogs()
   } catch (e) {
     ElMessage.error(getErrorMessage(e, '添加失败'))
+  } finally {
+    saving.value = false
   }
 }
 
@@ -513,6 +521,8 @@ const saveEdit = async () => {
     ElMessage.warning('请输入名称')
     return
   }
+  if (saving.value) return
+  saving.value = true
   try {
     const payload = {
       category: editingItem.value.category,
@@ -524,8 +534,11 @@ const saveEdit = async () => {
     await store.updateTypeConfig(editingItem.value.id, payload)
     showEditDialog.value = false
     ElMessage.success('保存成功')
+    loadLogs()
   } catch (e) {
     ElMessage.error(getErrorMessage(e, '保存失败'))
+  } finally {
+    saving.value = false
   }
 }
 
@@ -538,6 +551,7 @@ const confirmDeleteType = (item) => {
     try {
       await store.deleteTypeConfig(item.id)
       ElMessage.success('删除成功')
+      loadLogs()
     } catch (e) {
       ElMessage.error(getErrorMessage(e, '删除失败'))
     }
@@ -557,36 +571,26 @@ const confirmDeleteType = (item) => {
   margin-bottom: 24px;
 }
 
-.header-actions {
-  display: flex;
-  gap: 12px;
-}
-
-.view-header {
-  margin-bottom: 24px;
-}
-
-/* --- ✨ 核心重构：双列响应式网格 --- */
-/* 屏幕宽时左右并排，屏幕窄时自动上下堆叠 */
+/* --- 双列响应式网格 --- */
 .settings-container {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
   gap: 24px;
-  align-items: start; /* 防止左右两个卡片因为内容不一样高而被强制拉伸 */
+  align-items: start;
 }
 
 /* --- 卡片质感 --- */
 .settings-section {
-  background: var(--bg-white, #ffffff);
+  background: var(--bg-white);
   padding: 20px;
   border-radius: var(--radius-lg, 12px);
-  border: 1px solid var(--border-light, #e4e7ed);
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.03); /* 统一呼吸感阴影 */
+  border: 1px solid var(--border-color);
+  box-shadow: var(--shadow-sm);
   transition: box-shadow 0.3s ease;
 }
 
 .settings-section:hover {
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.06);
+  box-shadow: var(--shadow-md);
 }
 
 /* --- 卡片头部与标题 --- */
@@ -596,24 +600,23 @@ const confirmDeleteType = (item) => {
   align-items: center;
   margin-bottom: 16px;
   padding-bottom: 12px;
-  border-bottom: 1px solid var(--border-light, #ebeef5); /* 增加一条浅色分隔线 */
+  border-bottom: 1px solid var(--border-light);
 }
 
 .settings-section-title {
   font-size: 1rem;
   font-weight: 600;
-  color: #1e293b;
+  color: var(--text-primary);
   display: flex;
   align-items: center;
 }
 
-/* ✨ 给标题加个左侧主色小点缀，呼应之前拓扑图的设计 */
 .settings-section-title::before {
   content: '';
   display: inline-block;
   width: 4px;
   height: 16px;
-  background: var(--primary-color, #409eff);
+  background: var(--primary-color, #036ea0);
   border-radius: 2px;
   margin-right: 8px;
 }
@@ -623,14 +626,14 @@ const confirmDeleteType = (item) => {
   vertical-align: middle;
 }
 
-/* 去除颜色选择器的边框 */
 :deep(.el-color-picker__trigger) {
-  border: none !important;
-  padding: 0;
+  border: 1px solid var(--border-color);
+  padding: 2px;
+  border-radius: 4px;
 }
 
 :deep(.el-color-picker__color) {
-  border: none !important;
+  border: none;
 }
 
 .tag-list {
@@ -651,46 +654,22 @@ const confirmDeleteType = (item) => {
   opacity: 0.9;
 }
 
-:deep(.el-tag--success) {
-  --el-tag-success-bg-color: #67c23a;
-  --el-tag-success-border-color: #67c23a;
-  --el-tag-success-text-color: #fff;
-}
-
-:deep(.el-tag--warning) {
-  --el-tag-warning-bg-color: #e6a23c;
-  --el-tag-warning-border-color: #e6a23c;
-  --el-tag-warning-text-color: #fff;
-}
-
-:deep(.el-tag--danger) {
-  --el-tag-danger-bg-color: #f56c6c;
-  --el-tag-danger-border-color: #f56c6c;
-  --el-tag-danger-text-color: #fff;
-}
-
-:deep(.el-tag--info) {
-  --el-tag-info-bg-color: #909399;
-  --el-tag-info-border-color: #909399;
-  --el-tag-info-text-color: #fff;
-}
-
 .import-export-section {
   display: flex;
   align-items: center;
   gap: 16px;
   padding: 16px 20px;
-  background: var(--bg-white, #ffffff);
-  border: 1px solid var(--border-light, #e4e7ed);
+  background: var(--bg-white);
+  border: 1px solid var(--border-color);
   border-radius: var(--radius-lg, 12px);
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.03);
+  box-shadow: var(--shadow-sm);
   margin-top: 24px;
 }
 
 .section-label {
   font-size: 0.875rem;
   font-weight: 600;
-  color: #64748b;
+  color: var(--text-secondary);
 }
 
 .import-export-actions {
@@ -712,11 +691,11 @@ const confirmDeleteType = (item) => {
 }
 
 .audit-log-section {
-  background: var(--bg-white, #ffffff);
+  background: var(--bg-white);
   padding: 20px;
   border-radius: var(--radius-lg, 12px);
-  border: 1px solid var(--border-light, #e4e7ed);
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.03);
+  border: 1px solid var(--border-color);
+  box-shadow: var(--shadow-sm);
   margin-top: 24px;
 }
 
@@ -727,23 +706,23 @@ const confirmDeleteType = (item) => {
 .mono-time {
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Consolas, monospace);
   font-size: 12px;
-  color: var(--text-secondary, #64748b);
+  color: var(--text-secondary);
 }
 
 .version-footer {
   text-align: center;
   font-size: 0.75rem;
-  color: #94a3b8;
+  color: var(--text-muted);
   margin-top: 24px;
   padding: 8px;
 }
 
 .version-footer a {
-  color: #94a3b8;
+  color: var(--text-muted);
   text-decoration: none;
 }
 
 .version-footer a:hover {
-  color: #60a5fa;
+  color: var(--primary-light, #0284c7);
 }
 </style>

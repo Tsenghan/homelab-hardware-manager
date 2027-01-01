@@ -1,5 +1,5 @@
 from flask import Blueprint, request, jsonify
-from models import db, OsInstance, Service, log_audit
+from models import db, OsInstance, Service, log_audit, validate_parent_os
 
 os_instances_bp = Blueprint('os_instances', __name__)
 
@@ -20,13 +20,18 @@ def get_services(os_instance_id):
 @os_instances_bp.route('/os-instances/<int:os_instance_id>/services', methods=['POST'])
 def create_service(os_instance_id):
     OsInstance.query.get_or_404(os_instance_id)
-    data = request.get_json() or {}
+    data = request.get_json(silent=True)
+    if data is None or not isinstance(data, dict):
+        return jsonify({'error': 'Invalid JSON payload'}), 400
+    name = (data.get('name') or '').strip() if isinstance(data.get('name'), str) else ''
+    if not name:
+        return jsonify({'error': 'name is required'}), 400
     service = Service(
         os_instance_id=os_instance_id,
-        name=data.get('name'),
+        name=name,
         type=data.get('type'),
         protocol=data.get('protocol'),
-        ip_address=data.get('ip_address'),
+        ip_address=data.get('ip_address') if 'ip_address' in data else data.get('ipAddress'),
         port=data.get('port'),
         description=data.get('description')
     )
@@ -40,13 +45,23 @@ def create_service(os_instance_id):
 @os_instances_bp.route('/os-instances/<int:id>', methods=['PUT'])
 def update_os_instance(id):
     instance = OsInstance.query.get_or_404(id)
-    data = request.get_json() or {}
-    if 'parent_os_id' in data and data['parent_os_id'] == id:
-        return jsonify({'error': 'Cannot set parent_os_id to self'}), 400
-    instance.name = data.get('name', instance.name)
+    data = request.get_json(silent=True)
+    if data is None or not isinstance(data, dict):
+        return jsonify({'error': 'Invalid JSON payload'}), 400
+
+    if 'parent_os_id' in data or 'parentOsId' in data:
+        new_parent_id = data.get('parent_os_id') if 'parent_os_id' in data else data.get('parentOsId')
+        err = validate_parent_os(new_parent_id, instance.computer_id, current_os_id=id)
+        if err:
+            return jsonify({'error': err}), 400
+        instance.parent_os_id = new_parent_id
+
+    if 'name' in data:
+        new_name = (data.get('name') or '').strip() if isinstance(data.get('name'), str) else ''
+        if not new_name:
+            return jsonify({'error': 'name is required'}), 400
+        instance.name = new_name
     instance.os_type = data.get('os_type', instance.os_type)
-    if 'parent_os_id' in data:
-        instance.parent_os_id = data['parent_os_id']
     instance.ip_address = data.get('ip_address', instance.ip_address)
     instance.mac_address = data.get('mac_address', instance.mac_address)
     if 'port' in data:

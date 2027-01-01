@@ -23,9 +23,14 @@ def get_ip_groups():
 
 @ip_groups_bp.route('/ip-groups', methods=['POST'])
 def create_ip_group():
-    data = request.get_json() or {}
+    data = request.get_json(silent=True)
+    if data is None or not isinstance(data, dict):
+        return jsonify({'error': 'Invalid JSON payload'}), 400
+    name = (data.get('name') or '').strip() if isinstance(data.get('name'), str) else ''
+    if not name:
+        return jsonify({'error': 'name is required'}), 400
     group = IpGroup(
-        name=data.get('name'),
+        name=name,
         subnet=data.get('subnet'),
         start_ip=_pick(data, 'startIp', 'start_ip'),
         end_ip=_pick(data, 'endIp', 'end_ip'),
@@ -43,9 +48,14 @@ def create_ip_group():
 @ip_groups_bp.route('/ip-groups/<int:id>', methods=['PUT'])
 def update_ip_group(id):
     group = IpGroup.query.get_or_404(id)
-    data = request.get_json() or {}
+    data = request.get_json(silent=True)
+    if data is None or not isinstance(data, dict):
+        return jsonify({'error': 'Invalid JSON payload'}), 400
     if 'name' in data:
-        group.name = data['name']
+        new_name = (data.get('name') or '').strip() if isinstance(data.get('name'), str) else ''
+        if not new_name:
+            return jsonify({'error': 'name is required'}), 400
+        group.name = new_name
     if 'subnet' in data:
         group.subnet = data['subnet']
     if _has_any(data, 'startIp', 'start_ip'):

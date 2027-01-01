@@ -39,7 +39,7 @@
 <script setup>
 import { ref, computed, onUnmounted } from 'vue'
 import { Search } from '@element-plus/icons-vue'
-import { Computer, Cpu, MemoryOne, HardDisk, ComputerOne, System } from '@icon-park/vue-next'
+import { Computer, Cpu, MemoryOne, HardDisk, ComputerOne, System, Chip } from '@icon-park/vue-next'
 import { useAppStore } from '../stores/app'
 
 const emit = defineEmits(['select'])
@@ -84,7 +84,8 @@ const handleSearch = () => {
     ...store.state.allOsInstances.map(os => ({ ...os, category: 'os_instance', name: os.name })),
     ...store.state.allHardware.cpus.map(h => ({ ...h, category: 'cpu', name: h.model })),
     ...store.state.allHardware.rams.map(h => ({ ...h, category: 'ram', name: h.model })),
-    ...store.state.allHardware.disks.map(h => ({ ...h, category: 'disk', name: h.model }))
+    ...store.state.allHardware.disks.map(h => ({ ...h, category: 'disk', name: h.model })),
+    ...store.state.allHardware.pcieDevices.map(p => ({ ...p, category: 'pcie', name: p.name || p.model }))
   ]
 
   searchResults.value = items.filter(item => {
@@ -92,6 +93,8 @@ const handleSearch = () => {
       item.name,
       item.model,
       item.brand,
+      item.vendor,
+      item.serialNumber,
       item.ip_address,
       item.ipAddress,
       item.ip,
@@ -159,7 +162,8 @@ const getCategoryLabel = (category) => {
     service: '服务',
     cpu: 'CPU',
     ram: '内存',
-    disk: '硬盘'
+    disk: '硬盘',
+    pcie: 'PCIe设备'
   }
   return labels[category] || category
 }
@@ -170,6 +174,7 @@ const getCategoryIcon = (category) => {
     cpu: Cpu,
     ram: MemoryOne,
     disk: HardDisk,
+    pcie: Chip,
     os_instance: ComputerOne,
     service: System
   }
@@ -182,6 +187,7 @@ const getItemMeta = (item, category) => {
   if (category === 'cpu') return `${item.cores}核 · ${item.clockSpeed}GHz`
   if (category === 'ram') return `${item.capacity}GB · ${item.type}`
   if (category === 'disk') return `${store.formatCapacity(item.capacity)} · ${item.interface}`
+  if (category === 'pcie') return [item.deviceType, item.model].filter(Boolean).join(' · ')
   if (category === 'os_instance') return `${item.type} · ${item.ipAddress || '无IP'}`
   return ''
 }
@@ -213,9 +219,10 @@ if (typeof window !== 'undefined') {
   top: calc(100% + 8px);
   left: 0;
   right: 0;
-  background: white;
+  background: var(--bg-white);
+  border: 1px solid var(--border-color);
   border-radius: 12px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--shadow-lg);
   max-height: 400px;
   overflow-y: auto;
   z-index: 1000;
@@ -226,13 +233,13 @@ if (typeof window !== 'undefined') {
 }
 
 .result-group:not(:last-child) {
-  border-bottom: 1px solid #f0f0f0;
+  border-bottom: 1px solid var(--border-light);
 }
 
 .result-category {
   padding: 8px 16px 4px;
   font-size: 12px;
-  color: #909399;
+  color: var(--text-muted);
   font-weight: 600;
   text-transform: uppercase;
 }
@@ -247,7 +254,7 @@ if (typeof window !== 'undefined') {
 
 .result-item:hover,
 .result-item.is-active {
-  background: var(--primary-bg, #f0f9ff);
+  background: var(--primary-bg);
 }
 
 .result-icon {
@@ -262,7 +269,7 @@ if (typeof window !== 'undefined') {
 
 .result-name {
   font-weight: 500;
-  color: #303133;
+  color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -270,7 +277,7 @@ if (typeof window !== 'undefined') {
 
 .result-meta {
   font-size: 12px;
-  color: #909399;
+  color: var(--text-muted);
   margin-top: 2px;
 }
 </style>
