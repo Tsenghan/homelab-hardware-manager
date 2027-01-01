@@ -44,12 +44,8 @@ COPY wsgi.py .
 # Copy built frontend from stage 1
 COPY --from=frontend-builder /app/dist ./dist
 
-# Create data directory and non-root user
-RUN mkdir -p backend/data && \
-    useradd --create-home --shell /bin/bash appuser && \
-    chown -R appuser:appuser /app
-
-USER appuser
+# Create data directory for SQLite
+RUN mkdir -p backend/data
 
 # Labels
 LABEL version="${VERSION}"
